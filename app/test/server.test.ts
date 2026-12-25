@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { WebSocket } from 'ws';
+import { Hub } from '../server/hub.ts';
+import { Store } from '../server/store.ts';
+import type { FromEditor, FromServer } from '../src/engine/protocol.ts';
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)]);
+const dir = mkdtempSync(path.join(tmpdir(), 'storyboard-'));
+const store = new Store(dir);
+const hub = new Hub(store);
+const server = createServer((req, res) => void (hub.handle(req, res) || res.writeHead(404).end()));
+server.on('upgrade', (req, socket, head) => void (hub.upgrade(req, socket, head) || socket.destroy()));
+let base = '';
+const open: WebSocket[] = [];
+
+before(async () => {
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  base = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(() => {
+  for (const socket of open) socket.terminate();
+  server.closeAllConnections();
+  server.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** An editor: sends messages, and waits for one that fits. */
+async function editor() {
+  const socket = new WebSocket(`ws://${base}/sync`, { origin: `http://${base}` });
+  open.push(socket);
+  const got: FromServer[] = [];
+  let wake = () => {};
+  socket.on('message', (raw) => {
+    got.push(JSON.parse(String(raw)));
+    wake();
+  });
+  const next = async <T extends FromServer['type']>(type: T): Promise<Extract<FromServer, { type: T }>> => {
+    for (;;) {
+      const at = got.findIndex((m) => m.type === type);
+      if (at >= 0) return got.splice(at, 1)[0] as any;
+      await new Promise<void>((resolve) => (wake = resolve));
+    }
+  };
+  const state = await next('state');
+  return { state, next, send: (m: FromEditor) => socket.send(JSON.stringify(m)) };
+}
+const tool = async (name: string, args: object = {}) => {
+  const res = await fetch(`http://${base}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  });
+  const body = await res.text();
+  const message = JSON.parse(body.startsWith('{') ? body : /^data: (.*)$/m.exec(body)![1]!);
+  return { text: message.result?.content?.[0]?.text ?? JSON.stringify(message), isError: Boolean(message.result?.isError) };
+};
+
+test('a new folder gets the starter project as plain files', () => {
+  assert.deepEqual(readdirSync(path.join(dir, 'screens')).sort(), ['add.ts', 'empty.ts', 'picked.ts', 'queue.ts']);
+  assert.ok(existsSync(path.join(dir, 'flow.ts')));
+});
+
+test('one editor sees what the other writes, and an old write is not taken', { timeout: 5000 }, async () => {
+  const [a, b] = await Promise.all([editor(), editor()]);
+  const version = a.state.versions['shared.ts']!;
+  a.send({ type: 'op', id: 1, op: { type: 'write', file: 'shared.ts', text: '// a\n', version } });
+  assert.equal((await a.next('done')).version, version + 1);
+  assert.equal((await b.next('write')).text, '// a\n');
+  b.send({ type: 'op', id: 2, op: { type: 'write', file: 'shared.ts', text: '// b\n', version } });
+  const stale = await b.next('stale');
+  assert.deepEqual([stale.text, stale.version], ['// a\n', version + 1]);
+  assert.equal(readFileSync(path.join(dir, 'shared.ts'), 'utf8'), '// a\n');
+  b.send({ type: 'op', id: 3, op: { type: 'rename', from: 'queue', to: '../x' } });
+  assert.match((await b.next('refused')).message, /이름은 글자로/);
+});
+
+test('websites and other pages cannot reach the project', { timeout: 5000 }, async () => {
+  const status = (headers: Record<string, string>, at = '/mcp') =>
+    new Promise<number>((resolve) => request(`http://${base}${at}`, { method: 'POST', headers }, (res) => (res.resume(), resolve(res.statusCode!))).end());
+  assert.equal(await status({ origin: 'https://evil.example' }), 403);
+  assert.equal(await status({ origin: 'http://localhost:3000' }, '/api/emoji?name=xx'), 403);
+  assert.equal(await status({ host: 'evil.example' }), 403);
+  // Not even the editor's own page: the code of a screen could be behind it.
+  assert.equal(await status({ origin: `http://${base}` }), 403);
+  // And an address that is none is answered, not fatal.
+  for (const at of ['//', '/%E0%A4%A']) assert.equal(await status({}, at), at === '//' ? 404 : 400);
+  await assert.rejects(new Promise((ok, no) => new WebSocket(`ws://${base}/sync`, { origin: 'https://evil.example' }).on('open', ok).on('error', no)), /403/);
+});
+
+test('emoji are checked by what is in the file, not by its name', { timeout: 5000 }, async () => {
+  const upload = (name: string, body: Buffer) => fetch(`http://${base}/api/emoji?name=${encodeURIComponent(name)}`, { method: 'POST', body: new Uint8Array(body) });
+  assert.equal((await upload('heart', PNG)).status, 200);
+  const shown = await fetch(`http://${base}/emojis/heart`);
+  assert.deepEqual([shown.status, shown.headers.get('content-type')], [200, 'image/png']);
+  for (const [name, body, why] of [
+    ['heart', PNG, /이미 있어요/],
+    ['svg', Buffer.from('<svg onload="x()">'), /PNG, JPG/],
+    ['../../x', PNG, /이모지 이름/],
+    ['big', Buffer.concat([PNG, Buffer.alloc(300_000)]), /256KB/],
+  ] as const) {
+    const res = await upload(name, body);
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).message, why);
+  }
+  assert.deepEqual(readdirSync(path.join(dir, 'emojis')), ['heart.png']);
+});
+
+test('MCP tools change the project in front of the editor', { timeout: 15000 }, async () => {
+  const e = await editor();
+  const edited = tool('edit_file', { file: 'screens/empty.ts', old_text: '대기열이 비어 있어요.', new_text: '비었어요.' });
+  const seen = await e.next('write');
+  assert.match(seen.text, /비었어요/);
+  assert.equal(seen.by, 'claude');
+  e.send({ type: 'report', report: { versions: store.versions, screens: {}, problems: [{ level: 'error', file: 'screens/empty.ts', line: 3, message: 'oops' }] } });
+  assert.match((await edited).text, /error screens\/empty\.ts:3 oops/);
+
+  e.send({ type: 'report', report: { versions: { ...store.versions }, screens: {}, problems: [], current: 'queue' } });
+  const project = JSON.parse((await tool('get_project')).text);
+  assert.deepEqual([project.user.screen, project.emojis, project.upToDate], ['queue', ['heart'], true]);
+  assert.ok((await tool('edit_file', { file: 'flow.ts', old_text: 'nope', new_text: '' })).isError);
+  assert.ok((await tool('read_file', { file: '../../etc/passwd' })).isError);
+  assert.ok((await tool('add_emoji', { name: 'passwd', path: '/etc/passwd' })).isError);
+  // What was typed after Claude read the file is not written over.
+  const { version } = { version: store.versions['shared.ts']! };
+  store.change({ type: 'write', file: 'shared.ts', text: '// typed by hand\n' }, 'test');
+  const late = await tool('write_file', { file: 'shared.ts', text: '// from claude\n', version });
+  assert.ok(late.isError);
+  assert.match(late.text, /typed by hand/);
+  await tool('show_screen', { id: 'picked' });
+  assert.equal((await e.next('show')).screen, 'picked');
+});
+
+test('files changed by another program are followed, new ones included', { timeout: 5000 }, async () => {
+  const stop = store.watch();
+  try {
+    const e = await editor();
+    writeFileSync(path.join(dir, 'screens', 'help.ts'), '// new\n');
+    let state = await e.next('state');
+    assert.equal(state.project.files['screens/help.ts'], '// new\n');
+    assert.equal(state.project.order.at(-1), 'help');
+    writeFileSync(path.join(dir, 'screens', 'help.ts'), '// newer\n');
+    assert.equal((await e.next('write')).text, '// newer\n');
+    // Again after the server itself has saved the file, which replaces it.
+    store.change({ type: 'write', file: 'screens/help.ts', text: '// ours\n' }, 'test');
+    await e.next('write');
+    await new Promise((r) => setTimeout(r, 150));
+    writeFileSync(path.join(dir, 'screens', 'help.ts'), '// theirs\n');
+    assert.equal((await e.next('write')).text, '// theirs\n');
+  } finally {
+    stop();
+  }
+});
+
+test('the folder opens again as it was left', () => {
+  store.change({ type: 'delete', id: 'help' }, 'test');
+  assert.ok(!existsSync(path.join(dir, 'screens', 'help.ts')));
+  assert.deepEqual(new Store(dir).project, store.project);
+});
+
+test('files that are there are never replaced by the example, and a broken list costs nothing', async () => {
+  const own = mkdtempSync(path.join(tmpdir(), 'storyboard-own-'));
+  try {
+    mkdirSync(path.join(own, 'screens'));
+    writeFileSync(path.join(own, 'flow.ts'), '// MY FLOW\n');
+    writeFileSync(path.join(own, 'screens/queue.ts'), '// MY QUEUE\n');
+    const mine = new Store(own);
+    assert.equal(readFileSync(path.join(own, 'flow.ts'), 'utf8'), '// MY FLOW\n');
+    assert.equal(readFileSync(path.join(own, 'screens/queue.ts'), 'utf8'), '// MY QUEUE\n');
+    assert.deepEqual(mine.project.order, ['queue']);
+
+    writeFileSync(path.join(own, 'screens/other.ts'), '// other\n');
+    writeFileSync(path.join(own, 'storyboard.json'), '<<<<<<< HEAD\n{');
+    mine.reload();
+    assert.deepEqual(mine.project.order, ['queue', 'other']);
+    assert.deepEqual(new Store(own).project.order, ['other', 'queue']);
+    assert.ok(readdirSync(own).some((f) => f.startsWith('storyboard.broken-')));
+
+    // A whole folder swapped, as git does.
+    const stop = mine.watch();
+    renameSync(path.join(own, 'screens'), path.join(own, 'away'));
+    mkdirSync(path.join(own, 'screens'));
+    writeFileSync(path.join(own, 'screens/queue.ts'), '// swapped\n');
+    await new Promise((r) => setTimeout(r, 250));
+    writeFileSync(path.join(own, 'screens/queue.ts'), '// after\n');
+    await new Promise((r) => setTimeout(r, 250));
+    stop();
+    assert.equal(mine.project.files['screens/queue.ts'], '// after\n');
+  } finally {
+    rmSync(own, { recursive: true, force: true });
+  }
+});
+
+test('a new emoji never takes the picture of a renamed one', () => {
+  store.change({ type: 'emoji-rename', from: 'heart', to: 'old' }, 'test');
+  store.addEmoji('heart', Buffer.concat([PNG, Buffer.from([1])]), 'test');
+  assert.notEqual(store.project.emojis.old!.file, store.project.emojis.heart!.file);
+  assert.deepEqual(readFileSync(path.join(dir, 'emojis', store.project.emojis.old!.file)), PNG);
+});

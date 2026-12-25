@@ -1,0 +1,8 @@
+node_modules/
+dist/
+out/
+.env*
+*.token
+token.txt
+# 편집기가 만드는 프로젝트 폴더
+/workspace/
