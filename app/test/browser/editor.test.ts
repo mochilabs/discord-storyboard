@@ -843,12 +843,30 @@ test('an agent gets a picture of a screen, of the flow, and of a phone', async (
   assert.ok((await look(await tool('see_screen', { id: 'queue' }), 0.9, 0.5)).color.every((c) => c < 60));
   const phone = await look(await tool('see_screen', { id: 'queue', phone: true }), 0, 0);
   assert.equal(phone.width, 558);
-  assert.ok(Math.abs(phone.height - one.height) < 40, `${phone.height} is not about ${one.height}`);
+  // The whole card is on it: the page shows again to the right of it.
+  assert.deepEqual((await look(await tool('see_screen', { id: 'queue', phone: true }), 0.985, 0.6)).color, [238, 240, 243]);
+  assert.ok((await look(await tool('see_screen', { id: 'queue', phone: true }), 0.95, 0.6)).color.every((c) => c < 60));
+  await tool('edit_file', { file: 'shared.ts', old_text: '밤편지', new_text: '밤편지인데 제목이 휴대폰에서는 두 줄이에요' });
+  const [wide, narrow] = [await look(await tool('see_screen', { id: 'queue' }), 0, 0), await look(await tool('see_screen', { id: 'queue', phone: true }), 0, 0)];
+  assert.ok(narrow.height > wide.height, `${narrow.height} is not more than ${wide.height}`);
   assert.ok((await look(await tool('see_screen', { id: 'queue', menus: true }), 0, 0)).height > 0);
   const flow = await look(await tool('see_screen', {}), 0, 0);
   assert.ok(flow.width > 1400 && flow.height > 600, JSON.stringify(flow));
-  // Nothing of it stays behind, and the window shows what it did.
+  // Nothing of it stays behind, and people see what the agent saw.
   assert.equal(await page.locator('iframe').count(), 1);
+  await page.getByRole('button', { name: '에이전트', exact: true }).click();
+  const shot = page.locator('.shot');
+  assert.match(await shot.innerText(), /전체 흐름/);
+  assert.ok((await page.locator('.thumb').count()) >= 3);
+  await shot.click();
+  const open = page.getByRole('dialog', { name: '에이전트가 본 그림' });
+  await until('in full', () => open.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 1400));
+  await page.keyboard.press('Escape');
+  await until('closed', async () => (await open.count()) === 0);
+  // The picture lights up when it is taken.
+  const lit = picture().locator('.agent-flash').first().waitFor({ state: 'attached' });
+  await tool('see_screen', { id: 'queue' });
+  await lit;
   clean();
 });
 

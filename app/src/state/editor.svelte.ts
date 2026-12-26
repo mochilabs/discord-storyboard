@@ -5,7 +5,7 @@ import { find, handleOf, insert, move, remove, shape, targetFor, targetForNew, t
 import { readFields, writeField, type Field, type Prop } from '../engine/inspect.ts';
 import { FLOW, SHARED, fileOf, idOf } from '../engine/names.ts';
 import { badId, difference, EXTENSION, exportProject, freeId, merge, type Op, type Project } from '../engine/project.ts';
-import { agentIn, GONE, type AgentMove, type FromServer, type Report, type ShotAsk } from '../engine/protocol.ts';
+import { agentIn, GONE, type AgentMove, type FromServer, type Report, type ShotAsk, type Taken } from '../engine/protocol.ts';
 import type { Command, EmojiIds, Failure, Outcome, ScreenResult } from '../engine/run.ts';
 import { Refusal } from '../engine/source.ts';
 import { newMessage, newModal } from '../engine/starter.ts';
@@ -46,6 +46,8 @@ export interface Deed {
   at: number;
   times: number;
   step?: [number, number];
+  /** What it was given to look at. */
+  shot?: Taken;
 }
 /** An agent and everything it did, the last first. It stays here after its cursor has gone. */
 export interface Member {
@@ -67,7 +69,7 @@ interface Group {
 }
 
 /** Done the moment they are told of. The others are told of twice: on the way, and once done. */
-const AT_ONCE = new Set<AgentMove['act']>(['look', 'see', 'read', 'show', 'emoji', 'export']);
+const AT_ONCE = new Set<AgentMove['act']>(['look', 'read', 'show', 'emoji', 'export']);
 const UI = `storyboard:ui:${PROJECT}`;
 const LAST_GOOD = `storyboard:drawn:${PROJECT}`;
 const EMPTY: Project = { order: [], files: {}, trash: [], emojis: {} };
@@ -299,13 +301,13 @@ class Editor {
     const html = this.pageOf(screen);
     if (!html) throw new Refusal(`${screen} has never been drawn: ${this.errors[fileOf(screen)]?.message ?? 'it is still being run'}`);
     const card = phone ? 340 : 460;
-    return shoot(html.replace('</style>', `body{padding:16px}.dsb-sheet{columns:auto}.dsb-card{width:${card}px;margin:0}</style>`), { width: card + 32, scale: 1.5, ...(menus ? { menus } : {}) });
+    return shoot(html.replace('</style>', `body{padding:16px}.dsb-sheet{columns:auto}.dsb-card{--dsb-width:${card}px;width:${card}px;margin:0}</style>`), { width: card + 32, scale: 1.5, ...(menus ? { menus } : {}) });
   }
 
   // ---- agents ---------------------------------------------------------------------
 
   /** Writes down what an agent does, and returns its color. */
-  private note({ name, act, file, done, step }: AgentMove, at: number): number {
+  private note({ name, act, file, done, step, shot }: AgentMove, at: number): number {
     const old = this.crew.find((c) => c.name === name);
     const free = [0, 1, 2, 3, 4, 5].find((c) => !this.crew.some((o) => o.color === c));
     const member = old ?? { name, color: free ?? this.crew.length % 6, deeds: [] };
@@ -316,13 +318,13 @@ class Editor {
     const base: Deed = same ? last : { key: ++this.deeds, act, at, times: 0 };
     // On the way to a new screen the file is only where it will be put.
     const known = act === 'add' && !done ? undefined : file;
-    const deed: Deed = { ...base, at, times: base.times + (atOnce || (done && !step) ? 1 : 0), ...(known ? { file: known } : {}), ...(step ? { step } : {}) };
+    const deed: Deed = { ...base, at, times: base.times + (atOnce || (done && !step) ? 1 : 0), ...(known ? { file: known } : {}), ...(step ? { step } : {}), ...(shot ? { shot } : {}) };
     const now: Member = { ...member, deeds: [deed, ...(same || !last ? before : member.deeds)].slice(0, 100) };
     this.crew = old ? this.crew.map((c) => (c === old ? now : c)) : [...this.crew, now];
     return member.color;
   }
-  private agentMoved({ name, act, file, start, end, done, step }: AgentMove, at = Date.now()): void {
-    const color = this.note({ name, act, done, step, ...(file ? { file } : {}) }, at);
+  private agentMoved({ name, act, file, start, end, done, step, shot }: AgentMove, at = Date.now()): void {
+    const color = this.note({ name, act, done, step, shot, ...(file ? { file } : {}) }, at);
     const ago = Date.now() - at;
     const old = this.agents.find((a) => a.name === name);
     const others = this.agents.filter((a) => a !== old);

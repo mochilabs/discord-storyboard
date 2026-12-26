@@ -204,8 +204,10 @@ function build(projects: Projects): McpServer {
       if (screen !== undefined && !order.includes(screen)) return fail(`No screen ${screen}. Screens: ${order.join(', ') || 'none'}`);
       void hub.agent({ name: named(who), act: 'see', ...(screen ? { file: fileOf(screen) } : {}) });
       const seen = await hub.report();
-      const { shot, why } = await hub.shoot({ ...(screen ? { screen } : {}), ...(command ? { command } : {}), ...(phone ? { phone } : {}), ...(menus ? { menus } : {}) });
+      const how = { ...(command ? { command } : {}), ...(phone ? { phone } : {}), ...(menus ? { menus } : {}) };
+      const { shot, why } = await hub.shoot({ ...(screen ? { screen } : {}), ...how });
       if (!shot) return fail(why ?? 'The picture could not be made.');
+      void hub.agent({ name: named(who), act: 'see', ...(screen ? { file: fileOf(screen) } : {}), done: true, shot: { id: hub.keep(shot.png), width: shot.width, height: shot.height, ...how } });
       const said = [
         screen ? `${screen}${phone ? ', as on a phone' : ''}` : `The flow${command ? ` of ${command}` : ''}`,
         ...(seen?.current ? [] : ['The editor has not finished running the newest code, so this may be the version before it.']),

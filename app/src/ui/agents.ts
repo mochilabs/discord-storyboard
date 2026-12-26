@@ -52,6 +52,9 @@ export const AGENT_STYLE = `
   .agent-cursor small { font-size: 11px; font-weight: 400; margin-left: 5px; }
   .agent-cursor small:empty { display: none; }
   .agent-cursor i { position: absolute; left: -18px; top: -18px; width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--agent); opacity: 0; }
+  /* A picture is taken: what is on it lights up, as with a camera. */
+  .agent-flash { position: absolute; left: 0; top: 0; border-radius: 10px; background: #fff; opacity: 0; }
+  .agent-flash.all { position: fixed; inset: 0; border-radius: 0; }
   @media (prefers-reduced-motion: reduce) { .agent-cursor { transition: opacity 200ms ease; } .agent-cursor i { display: none; } }
 `;
 
@@ -93,6 +96,17 @@ export class AgentLayer {
     return drawn;
   }
 
+  private flash(at: Element | undefined, color: string): void {
+    const light = this.make('div', at ? 'agent-flash' : 'agent-flash all');
+    if (at) {
+      const r = at.getBoundingClientRect();
+      const { scrollX, scrollY } = this.doc.defaultView!;
+      light.style.cssText = `width:${r.width}px;height:${r.height}px;transform:translate(${r.left + scrollX}px,${r.top + scrollY}px);box-shadow:0 0 0 4px ${color}`;
+    }
+    this.root.append(light);
+    light.animate([{ opacity: at ? 0.8 : 0.5 }, { opacity: 0 }], { duration: 500, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }).finished.then(() => light.remove(), () => light.remove());
+  }
+
   /** `at` is where the agent is now, if that can be seen. `jump` is for when the picture moved, not the agent. */
   draw(agents: ReadonlyArray<{ agent: Agent; at: Element | undefined }>, jump: boolean): void {
     for (const [name, { cursor, box }] of this.all) {
@@ -104,6 +118,8 @@ export class AgentLayer {
     const { scrollX, scrollY } = this.doc.defaultView!;
     const taken = new Map<Element, number>();
     for (const { agent, at } of agents) {
+      const flash = agent.act === 'see' && this.all.has(agent.name) && this.all.get(agent.name)!.hits !== agent.hits;
+      if (flash) this.flash(at, COLORS[agent.color]!);
       const d = this.all.get(agent.name) ?? this.enter(agent);
       d.doing.textContent = agent.busy ? DOING[agent.act] : '';
       d.cursor.classList.toggle('idle', !agent.busy);
@@ -128,7 +144,7 @@ export class AgentLayer {
       } else d.cursor.classList.toggle('jump', jump);
       place(beside * 16, beside * 26);
       d.cursor.classList.add('on');
-      if (hit) d.ring.animate([{ opacity: 0.9, transform: 'scale(0.3)' }, { opacity: 0, transform: 'scale(1.3)' }], { duration: 450, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+      if (hit && !flash) d.ring.animate([{ opacity: 0.9, transform: 'scale(0.3)' }, { opacity: 0, transform: 'scale(1.3)' }], { duration: 450, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
     }
   }
 }

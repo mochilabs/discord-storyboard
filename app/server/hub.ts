@@ -12,6 +12,8 @@ export class Hub {
   private count = 0;
   private readonly shots = new Map<number, (answer: { shot?: Shot; why?: string }) => void>();
   private asked = 0;
+  /** The last pictures agents were given, so that people can see what they saw. */
+  readonly pictures = new Map<number, Buffer>();
   private readonly moves: Array<AgentMove & { at: number }> = [];
 
   constructor(store: Store) {
@@ -93,6 +95,13 @@ export class Hub {
 
   get editors(): number {
     return this.sockets.size;
+  }
+  /** Keeps a picture for a while and returns its number. */
+  keep(png: string): number {
+    const id = ++this.asked;
+    this.pictures.set(id, Buffer.from(png, 'base64'));
+    for (const old of this.pictures.keys()) if (this.pictures.size > 40) this.pictures.delete(old);
+    return id;
   }
   /** Has the last used editor draw a picture. */
   async shoot(what: ShotAsk, patience = 10_000): Promise<{ shot?: Shot; why?: string }> {

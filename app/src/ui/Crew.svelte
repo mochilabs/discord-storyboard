@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { idOf } from '../engine/names.ts';
   import { app, type Deed } from '../state/editor.svelte.ts';
+  import { shotUrl } from '../state/where.ts';
   import { COLORS, DID, DOING } from './agents.ts';
   import Icon from './Icon.svelte';
 
@@ -19,6 +20,13 @@
   };
   const what = (d: Deed) => (d.file ? (idOf(d.file) ?? d.file) : '');
   const about = (d: Deed) => (d.file && idOf(d.file) ? app.screens[idOf(d.file)!]?.title : undefined);
+  /** The picture that is open in full, with who was given it. */
+  let looked = $state.raw<{ deed: Deed; name: string }>();
+  /** Pictures the server no longer has. */
+  let lost = $state<Record<number, boolean>>({});
+  const seen = (d: Deed) => (d.shot && !lost[d.shot.id] ? d.shot : undefined);
+  const how = (d: Deed) => [what(d) || (d.shot?.command ? `${d.shot.command} 흐름` : '전체 흐름'), d.shot?.phone && '휴대폰 너비', d.shot?.menus && '메뉴 펼침'].filter(Boolean).join(', ');
+  const full = (el: HTMLDialogElement) => el.showModal();
   const there = (d: Deed) => Boolean(d.file && d.file in app.project.files);
 </script>
 
@@ -41,11 +49,12 @@
           <span class="line does">{c.here?.busy ? DOING[last.act] : DID[last.act]}{#if last.step && c.here?.busy}<em>{last.step[0]}/{last.step[1]}</em>{:else if !c.here?.busy}<em>{ago(last.at)}</em>{/if}</span>
           {#if last.step && c.here?.busy}<span class="track"><span style:transform="scaleX({last.step[0] / last.step[1]})"></span></span>{/if}
         </button>
+        {#if seen(last)}<button class="shot" title="크게 보기" aria-label="{c.name} 에이전트가 본 그림 크게 보기: {how(last)}" onclick={() => (looked = { deed: last, name: c.name })}><img src={shotUrl(last.shot!.id)} alt="" onerror={() => (lost[last.shot!.id] = true)} /><span class="cut">{how(last)}</span></button>{/if}
       {/if}
       {#if before.length}
         <ol>
           {#each before.slice(0, 30) as d (d.key)}
-            <li><button disabled={!there(d)} title={about(d) ?? ''} onclick={() => app.open(d.file!)}>{#if what(d)}<span class="id cut">{what(d)}</span>{/if}<span class="did">{DID[d.act]}{d.times > 1 ? ` ${d.times}번` : ''}</span><time>{ago(d.at)}</time></button></li>
+            <li>{#if seen(d)}<button class="thumb" title="크게 보기" aria-label="본 그림 크게 보기: {how(d)}" onclick={() => (looked = { deed: d, name: c.name })}><img src={shotUrl(d.shot!.id)} alt="" onerror={() => (lost[d.shot!.id] = true)} /></button>{/if}<button class="deed" disabled={!there(d)} title={about(d) ?? ''} onclick={() => app.open(d.file!)}>{#if what(d)}<span class="id cut">{what(d)}</span>{/if}<span class="did">{DID[d.act]}{d.times > 1 ? ` ${d.times}번` : ''}</span><time>{ago(d.at)}</time></button></li>
           {/each}
         </ol>
       {/if}
@@ -54,6 +63,13 @@
     <p>아직 일하는 에이전트가 없어요. Claude가 storyboard MCP로 화면을 만들거나 고치면 여기에 보여요.</p>
   {/each}
 </section>
+
+{#if looked}
+  <dialog aria-label="에이전트가 본 그림" {@attach full} onclose={() => (looked = undefined)} onclick={(e) => e.target === e.currentTarget && e.currentTarget.close()}>
+    <header><b class="cut">{looked.name}</b><span class="cut">{how(looked.deed)}, {ago(looked.deed.at)}</span><button class="icon-btn" aria-label="닫기" title="닫기" onclick={() => (looked = undefined)}><Icon name="close" /></button></header>
+    <div><img src={shotUrl(looked.deed.shot!.id)} width={looked.deed.shot!.width} height={looked.deed.shot!.height} alt="{looked.name} 에이전트가 본 {how(looked.deed)}" /></div>
+  </dialog>
+{/if}
 
 <style>
   section {
@@ -165,22 +181,98 @@
     transform-origin: left;
     transition: transform 200ms var(--ease-out);
   }
+  .shot {
+    position: relative;
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    background: #eef0f3;
+  }
+  .shot img {
+    display: block;
+    width: 100%;
+    height: 118px;
+    object-fit: cover;
+    object-position: top;
+  }
+  .shot span {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 2px 8px;
+    text-align: left;
+    font-size: 11.5px;
+    color: #fff;
+    background: #17181ccc;
+  }
+  li {
+    display: flex;
+    align-items: center;
+  }
+  .thumb {
+    flex: none;
+    margin-left: 10px;
+    border-radius: 4px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+  }
+  .thumb img {
+    display: block;
+    width: 34px;
+    height: 22px;
+    object-fit: cover;
+    object-position: top;
+  }
+  dialog {
+    max-width: min(1200px, 94vw);
+    max-height: 92vh;
+    padding: 0;
+    color: inherit;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  dialog::backdrop {
+    background: #00000080;
+  }
+  dialog header {
+    position: static;
+    flex: none;
+    background: none;
+  }
+  dialog div {
+    overflow: auto;
+  }
+  dialog img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
   ol {
     list-style: none;
     margin: 6px 0 0;
     padding: 0;
   }
-  li button {
+  li .deed {
     display: flex;
     align-items: baseline;
     gap: 8px;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     padding: 3px 10px;
     text-align: left;
     border-radius: 5px;
     font-size: 12.5px;
   }
-  li button:disabled {
+  li .deed:disabled {
     opacity: 1;
   }
   .did {
@@ -192,9 +284,11 @@
     color: var(--muted);
   }
   @media (hover: hover) {
-    li button:not(:disabled):hover {
+    li .deed:not(:disabled):hover {
       background: var(--hover);
     }
+    .shot:hover,
+    .thumb:hover,
     .now:not(:disabled):hover {
       border-color: var(--agent);
     }

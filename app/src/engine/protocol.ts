@@ -36,6 +36,14 @@ export interface AgentMove {
   done?: boolean;
   /** Which of how many components of a screen it has put in place. */
   step?: [number, number];
+  /** The picture it was given to look at. */
+  shot?: Taken;
+}
+export interface Taken extends Omit<ShotAsk, 'screen'> {
+  /** The server keeps the last ones, at /shots/<project>/<id>. */
+  id: number;
+  width: number;
+  height: number;
 }
 /** How long a cursor is on its way, in ms. A change waits for it, so that it is seen to happen where the cursor is. */
 export const TRAVEL = 200;

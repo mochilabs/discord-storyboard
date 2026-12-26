@@ -236,6 +236,13 @@ test('a picture is drawn by an open editor, and its absence is explained', { tim
   const { content } = await seen;
   assert.deepEqual([content[0].type, content[0].data, content[0].mimeType], ['image', PNG.toString('base64'), 'image/png']);
   assert.match(content[1].text, /as on a phone[^]*2 pictures from the web/);
+  // The windows are told, and can show the same picture.
+  let taken = await e.next('agent');
+  while (!taken.shot) taken = await e.next('agent');
+  assert.deepEqual([taken.act, taken.file, taken.shot.phone], ['see', 'screens/queue.ts', true]);
+  const kept = await fetch(`http://${base}/shots/${PROJECT}/${taken.shot.id}`);
+  assert.deepEqual([kept.headers.get('content-type'), Buffer.from(await kept.arrayBuffer())], ['image/png', PNG]);
+  assert.equal((await fetch(`http://${base}/shots/${PROJECT}/999`)).status, 404);
 
   const failed = tool('see_screen', { command: '/x' });
   e.send({ type: 'shot', ask: (await e.next('shoot')).ask, why: 'No command /x.' });

@@ -6,6 +6,8 @@ import { Refusal } from '../engine/source.ts';
 export const PROJECT = (new URLSearchParams(location.search).get('project') ?? '').normalize('NFC');
 /** The address of a project, or of the list of them. */
 export const addressOf = (project?: string): string => (project ? `/?project=${encodeURIComponent(project)}` : '/');
+/** A picture an agent was given. */
+export const shotUrl = (id: number): string => `${location.origin}/shots/${encodeURIComponent(PROJECT)}/${id}`;
 export const emojiUrl = (name: string): string => `${location.origin}/emojis/${encodeURIComponent(PROJECT)}/${name}`;
 
 type Act = 'projects/create' | 'projects/receive' | 'projects/rename' | 'projects/delete' | 'projects/restore' | 'emoji';

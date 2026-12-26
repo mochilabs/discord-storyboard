@@ -205,13 +205,18 @@ export class Projects {
     }
     if (isWorkerScript(url.path, url.query)) res.setHeader('content-security-policy', WORKER_RULES);
     const emoji = /^\/emojis\/([^/]+)\/(\w+)$/.exec(url.path);
-    if (!emoji && url.path !== '/mcp' && !url.path.startsWith('/api/')) return false;
+    const shot = /^\/shots\/([^/]+)\/(\d+)$/.exec(url.path);
+    if (!emoji && !shot && url.path !== '/mcp' && !url.path.startsWith('/api/')) return false;
     if (!this.open && !isLocal(req)) {
       res.writeHead(403).end();
       return true;
     }
     if (emoji) this.picture(emoji[1]!, emoji[2]!, req, res);
-    else if (url.path === '/mcp') {
+    else if (shot) {
+      const png = req.method === 'GET' ? this.hub(shot[1]!)?.pictures.get(Number(shot[2])) : undefined;
+      if (png) res.writeHead(200, { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' }).end(png);
+      else res.writeHead(404).end();
+    } else if (url.path === '/mcp') {
       // Programs talk to it, never a page: a browser always says where a request comes from.
       if (req.headers.origin !== undefined || req.headers['sec-fetch-site'] !== undefined) {
         res.writeHead(403).end();
