@@ -39,7 +39,7 @@ export const AGENT_STYLE = `
   .node > :is(.dsb, .slash, .broken) { scroll-margin: 60px 40px 170px; }
   .agent-box { position: absolute; left: 0; top: 0; border: 2px solid var(--agent); border-radius: 6px; opacity: 0; transition: opacity 200ms ease; }
   .agent-box.on { opacity: 1; }
-  .agent-cursor { position: absolute; left: 0; top: 0; opacity: 0; transition: transform ${TRAVEL}ms cubic-bezier(0.77, 0, 0.175, 1), opacity 200ms ease; will-change: transform; }
+  .agent-cursor { position: absolute; left: 0; top: 0; opacity: 0; transition: transform ${TRAVEL}ms cubic-bezier(0.23, 1, 0.32, 1), opacity 200ms ease; will-change: transform; }
   .agent-cursor.on { opacity: 1; }
   .agent-cursor.jump { transition: opacity 200ms ease; }
   .agent-cursor svg { position: absolute; left: -2px; top: -2px; overflow: visible; filter: drop-shadow(0 1px 2px #0006); }

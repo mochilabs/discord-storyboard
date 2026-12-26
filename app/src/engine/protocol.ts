@@ -38,7 +38,7 @@ export interface AgentMove {
   step?: [number, number];
 }
 /** How long a cursor is on its way, in ms. A change waits for it, so that it is seen to happen where the cursor is. */
-export const TRAVEL = 450;
+export const TRAVEL = 200;
 /** Who changed something, when it was an agent. */
 export const agentIn = (by: string | undefined): string | undefined => (by?.startsWith('mcp:') ? by.slice(4) : undefined);
 

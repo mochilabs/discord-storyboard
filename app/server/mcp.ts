@@ -68,8 +68,8 @@ function build(projects: Projects): McpServer {
   const grow = async (hub: Hub, name: string, act: AgentMove['act'], file: string, steps: string[]): Promise<void> => {
     const { store } = hub;
     const last = steps.at(-1)!;
-    // A large screen does not take longer than a dozen seconds.
-    const pace = Math.max(250, Math.min(800, 12_000 / steps.length));
+    // Just long enough to be seen. The agent waits for this, so a screen takes about a second, however large.
+    const pace = Math.max(50, Math.min(150, 1200 / steps.length));
     for (let i = 1; i < steps.length; i++) {
       if (hub.editors) await new Promise((r) => setTimeout(r, pace));
       const now = Object.hasOwn(store.project.files, file) ? store.project.files[file]! : undefined;
