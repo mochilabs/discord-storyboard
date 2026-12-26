@@ -219,8 +219,8 @@ export const dangerColor = 0xda373c;
 
 // The second title is long on purpose.
 export const queue = [
-  { title: '막차가 떠난 뒤', artist: '서울역 3번 출구' },
-  { title: '비 오는 날엔 창문을 조금만 열어 두고 너에게 편지를 써 (어쿠스틱 버전)', artist: '우산 두 개' },
+  { title: 'After the Last Train', artist: 'Exit Three' },
+  { title: 'On Rainy Days I Leave the Window Open a Little and Write You a Letter (Acoustic Version)', artist: 'Two Umbrellas' },
 ];
 ```
 
@@ -228,8 +228,8 @@ export const queue = [
 // flow.ts
 import { command } from 'discord-storyboard';
 
-command('/대기열', 'queue');
-command('/대기열', 'queue-empty', '신청한 곡이 없음');
+command('/queue', 'queue');
+command('/queue', 'queue-empty', 'nothing was requested');
 ```
 
 ```ts
@@ -238,16 +238,16 @@ import { ButtonBuilder, ButtonStyle, ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 import { botColor, queue } from '../shared';
 
-export default screen('대기열', new ContainerBuilder()
+export default screen('Queue', new ContainerBuilder()
   .setAccentColor(botColor)
-  .addTextDisplayComponents((text) => text.setContent('### 대기열'))
+  .addTextDisplayComponents((text) => text.setContent('### Queue'))
   .addTextDisplayComponents((text) => text.setContent(queue.map((song, i) => `**${i + 1}. ${song.title}**\n${song.artist}`).join('\n\n')))
   .addSeparatorComponents((line) => line)
   .addActionRowComponents((row) => row.addComponents(
-    new ButtonBuilder().setCustomId('queue:request').setLabel('노래 신청').setStyle(ButtonStyle.Primary).to('song-form'),
-    new ButtonBuilder().setCustomId('queue:clear').setLabel('비우기').setStyle(ButtonStyle.Danger).to('queue-clear'),
+    new ButtonBuilder().setCustomId('queue:request').setLabel('Request a song').setStyle(ButtonStyle.Primary).to('song-form'),
+    new ButtonBuilder().setCustomId('queue:clear').setLabel('Clear').setStyle(ButtonStyle.Danger).to('queue-clear'),
   ))
-  .addTextDisplayComponents((text) => text.setContent(`-# 모두 ${queue.length}곡`)), { ephemeral: true });
+  .addTextDisplayComponents((text) => text.setContent(`-# ${queue.length} songs`)), { ephemeral: true });
 ```
 
 ```ts
@@ -255,12 +255,12 @@ export default screen('대기열', new ContainerBuilder()
 import { ButtonBuilder, ButtonStyle, ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 
-export default screen('빈 대기열', new ContainerBuilder()
-  .addTextDisplayComponents((text) => text.setContent('### 대기열이 비었어요'))
-  .addTextDisplayComponents((text) => text.setContent('듣고 싶은 곡을 신청하면 바로 틀어 드려요.'))
+export default screen('Empty queue', new ContainerBuilder()
+  .addTextDisplayComponents((text) => text.setContent('### The queue is empty'))
+  .addTextDisplayComponents((text) => text.setContent('Request a song and it plays right away.'))
   .addSeparatorComponents((line) => line)
   .addActionRowComponents((row) => row.addComponents(
-    new ButtonBuilder().setCustomId('queue-empty:request').setLabel('노래 신청').setStyle(ButtonStyle.Primary).to('song-form'),
+    new ButtonBuilder().setCustomId('queue-empty:request').setLabel('Request a song').setStyle(ButtonStyle.Primary).to('song-form'),
   )), { ephemeral: true });
 ```
 
@@ -269,15 +269,15 @@ export default screen('빈 대기열', new ContainerBuilder()
 import { ModalBuilder, TextInputStyle } from 'discord.js';
 import { screen } from 'discord-storyboard';
 
-export default screen('노래 신청', new ModalBuilder()
+export default screen('Request a song', new ModalBuilder()
   .setCustomId('song-form')
-  .setTitle('노래 신청')
+  .setTitle('Request a song')
   .to('queue')
-  .to('search-none', '찾은 곡이 없음')
+  .to('search-none', 'no song was found')
   .addLabelComponents((label) => label
-    .setLabel('제목이나 링크')
-    .setDescription('가수 이름을 같이 적으면 더 잘 찾아요')
-    .setTextInputComponent((input) => input.setCustomId('query').setStyle(TextInputStyle.Short).setMaxLength(200).setPlaceholder('파란 새벽, 유리창'))));
+    .setLabel('Title or link')
+    .setDescription('With the name of the artist it is found more easily')
+    .setTextInputComponent((input) => input.setCustomId('query').setStyle(TextInputStyle.Short).setMaxLength(200).setPlaceholder('Blue Dawn, Glass Window'))));
 ```
 
 ```ts
@@ -285,12 +285,12 @@ export default screen('노래 신청', new ModalBuilder()
 import { ButtonBuilder, ButtonStyle, ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 
-export default screen('찾은 곡 없음', new ContainerBuilder()
-  .addTextDisplayComponents((text) => text.setContent('### 곡을 찾지 못했어요'))
-  .addTextDisplayComponents((text) => text.setContent('가수 이름을 같이 적거나 링크를 붙여 보세요.'))
+export default screen('Nothing found', new ContainerBuilder()
+  .addTextDisplayComponents((text) => text.setContent('### No song was found'))
+  .addTextDisplayComponents((text) => text.setContent('Try it with the name of the artist, or paste a link.'))
   .addSeparatorComponents((line) => line)
   .addActionRowComponents((row) => row.addComponents(
-    new ButtonBuilder().setCustomId('search-none:retry').setLabel('다시 찾기').setStyle(ButtonStyle.Primary).to('song-form'),
+    new ButtonBuilder().setCustomId('search-none:retry').setLabel('Search again').setStyle(ButtonStyle.Primary).to('song-form'),
   )), { ephemeral: true });
 ```
 
@@ -300,14 +300,14 @@ import { ButtonBuilder, ButtonStyle, ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 import { dangerColor, queue } from '../shared';
 
-export default screen('비우기 확인', new ContainerBuilder()
+export default screen('Clear the queue', new ContainerBuilder()
   .setAccentColor(dangerColor)
-  .addTextDisplayComponents((text) => text.setContent('### 대기열을 비울까요?'))
-  .addTextDisplayComponents((text) => text.setContent(`신청한 ${queue.length}곡이 모두 사라져요.`))
+  .addTextDisplayComponents((text) => text.setContent('### Clear the queue?'))
+  .addTextDisplayComponents((text) => text.setContent(`All ${queue.length} requested songs disappear.`))
   .addSeparatorComponents((line) => line)
   .addActionRowComponents((row) => row.addComponents(
-    new ButtonBuilder().setCustomId('queue-clear:yes').setLabel('비우기').setStyle(ButtonStyle.Danger).to('queue-empty'),
-    new ButtonBuilder().setCustomId('queue-clear:no').setLabel('취소').setStyle(ButtonStyle.Secondary).to('queue'),
+    new ButtonBuilder().setCustomId('queue-clear:yes').setLabel('Clear').setStyle(ButtonStyle.Danger).to('queue-empty'),
+    new ButtonBuilder().setCustomId('queue-clear:no').setLabel('Cancel').setStyle(ButtonStyle.Secondary).to('queue'),
   )), { ephemeral: true });
 ```
 

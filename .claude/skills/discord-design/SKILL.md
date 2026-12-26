@@ -1,107 +1,109 @@
 ---
 name: discord-design
-description: 디스코드 봇의 화면과 흐름을 디자인해요 (메시지, 버튼, 선택 메뉴, 입력창, Components V2, discord.js 빌더). 봇 화면을 새로 만들거나, 다듬거나, 명령의 흐름을 짜거나, 디자인을 리뷰할 때 쓰고, storyboard MCP로 화면을 고치기 전에도 읽으세요.
+description: Design the screens and flow of a Discord bot (messages, buttons, select menus, modals, Components V2, discord.js builders). Use it to make new bot screens, improve existing ones, plan the flow of a command or review a design, and read it before changing screens through the storyboard MCP.
 ---
 
-# 디스코드 화면 디자인
+# Designing Discord screens
 
-디스코드 화면은 채팅 사이에 끼어서 휴대폰으로 훑어보는 **카드 한 장**이에요. 카드 하나는 질문 하나에 답하고, 다음에 할 일 하나를 권해요.
+A Discord screen is **one card**, wedged into a chat and skimmed on a phone. One card answers one question and recommends one next step.
 
-`storyboard` MCP 도구로 만들어요. 도구가 없으면 편집기를 켜고(`app/`에서 `npm run dev`) MCP에 추가한 다음 새 세션을 열어 달라고 하거나, 프로젝트 폴더의 파일을 직접 고치세요.
+Build with the tools of the `storyboard` MCP. If they are missing, ask the user to start the editor (`npm run dev` in `app/`), add the server and open a new session, or edit the files in the project folder directly.
 
-사용자는 편집기에서 만드는 과정을 지켜봐요. 다 만들어서 내놓지 말고, **화면을 한 장씩 짓고 다듬으면서** 보여 줘요.
+Write everything the bot says in the user's language, in one voice. The samples here are in English only because this document is.
 
-## 순서
+The user watches the screens being made in the editor. Rather than handing over a finished set, **build and refine one screen at a time** in front of them.
 
-1. **지금 있는 것을 봐요.** `get_project`로 열려 있는 프로젝트를 찾고(새 봇이면 `create_project`), 고칠 화면과 가장 비슷한 화면을 읽어요. 말투, 색, 이름 짓는 법은 있는 것을 따르고, 확인 화면이나 나갈 길처럼 안전에 관한 것은 이 문서를 따라요. 사용자가 편집기에서 보고 있는 화면(`user`)이 "이거"예요.
-2. **흐름을 먼저 정해요.** 화면을 그리기 전에 모든 버튼, 메뉴, 입력창이 어디로 가는지 적어요. 누를 수 있는 것마다 [상태](#상태)를 하나씩 대 보고, 이 명령에 실제로 생기는 것만 화면으로 만들어요. 만들 화면을 두 묶음으로 나눠서 한 줄씩 사용자에게 말해요. **뼈대**는 부탁한 일을 처음부터 끝까지 해 보는 데 꼭 필요한 화면이고(보통 3장에서 5장), **나머지**는 빈 화면, 거절, 확인 같은 것이에요. 모든 부품에 갈 곳이 있고, 모든 화면에 나갈 길이 있으면 끝이에요. 길이 없어도 되는 것은 거절, 완료, 채널 알림처럼 읽고 끝나는 안내뿐이에요.
-3. **견본 값을 넣어요.** 여러 화면에 나오는 값은 `shared.ts`에 둬요. 실제로 나올 법한 값으로, 하나는 아주 길게 써요. 짧은 값만 넣으면 줄이 넘치는 것을 놓쳐요. 목록과 랭킹에서 넘치면 이름을 줄여요(`…`).
-4. **한 장씩 만들어요.** 명령을 쓰면 처음 나오는 화면부터, 이어지는 순서대로 가요. 첫 화면을 넣고 `flow.ts`에 명령을 적으면 흐름이 눈앞에서 자라요. 한 장마다 이 네 가지를 끝내고 다음 장으로 넘어가요.
-   1. 이번 화면이 무엇인지 한 줄로 말해요.
-   2. `add_screen`으로 그 화면 하나만 넣어요. 비슷한 것이 [patterns.md](patterns.md)에 있으면 그 코드에서 시작해요. 목록, 상세, 결과와 진행, 랭킹, 입력창, 삭제 확인, 빈 화면, 거절 안내, 설정이 있어요. 부품은 편집기가 하나씩 놓아 줘요.
-   3. `see_screen`으로 그림을 봐요. 긴 글이 있으면 `phone`으로 휴대폰 너비에서도 보고, 선택 메뉴가 있으면 `menus`로 펼쳐 봐요.
-   4. 아래 [훑어보기](#훑어보기)에 걸리는 것을 `edit_file`로 하나씩 고쳐요.
+## Steps
 
-   첫 화면에서 정한 말투, 색, 소재가 나머지의 기준이 돼요. 이모지는 첫 화면의 틀이 보인 다음에 그려 넣어요. 그리는 동안 사용자가 빈 화면을 보고 있지 않게요.
-5. **뼈대에서 멈춰요.** 뼈대가 끝나면 무엇을 만들었는지 짧게 말하고, 남은 화면을 알려 주고, 이대로 이어 갈지 물어요. 방향이 틀렸다면 여기서 고치는 게 가장 싸요. 사용자가 처음부터 끝까지 다 해 달라고 했거나 물어볼 수 없으면 바로 이어 가요.
-6. **전체를 확인해요.** 나머지까지 만들었으면 도구의 답에 문제가 하나도 없고, `see_screen`을 화면 없이 불러 흐름을 처음부터 끝까지 따라가 봤을 때 끝이에요. 그림을 볼 수 없었으면 못 봤다고 말해요.
+1. **Look at what is there.** Find the open project with `get_project` (for a new bot, `create_project`) and read the screens closest to yours. Follow their wording, color and naming. For safety, such as confirmations and ways out, follow this document. The screen the user is looking at (`user`) is what they mean by "this".
+2. **Settle the flow first.** Before drawing, write down where every button, menu and modal leads. Hold each of them against the [states](#states) and make a screen only for those that really happen in this command. Tell the user the screens, one line each, in two groups: the **core**, which is what it takes to do the requested thing from start to finish (usually 3 to 5 screens), and the **rest**, such as empty screens, refusals and confirmations. Done when every control leads somewhere and every screen has a way out. Only notices that are read and over, such as a refusal, a result or a channel announcement, need none.
+3. **Put in sample data.** Values used by several screens go in `shared.ts`. Make them believable, and one of them very long: short ones hide overflow. Where names overflow in lists and rankings, shorten them (`…`).
+4. **Make one screen at a time.** Start with the one the command opens and follow the flow. Add the first screen and put its command in `flow.ts`, and the flow grows before the user's eyes. Finish these four for each screen before the next:
+   1. Say in one line what this screen is.
+   2. Add only that screen with `add_screen`. If [patterns.md](patterns.md) has one like it, start from its code: list, details, result with progress, ranking, modal, delete confirmation, empty, refusal, settings. The editor puts the components in place one by one.
+   3. Look at it with `see_screen`. Use `phone` for the width of a phone when there is long text, and `menus` to open the select menus.
+   4. Fix what fails the [review](#review), one thing at a time, with `edit_file`.
 
-## 카드
+   The wording, color and motif of the first screen are the standard for the others. Draw emoji after the first screen has taken shape, so that the user is not left looking at an empty page. Problems about screens that are not made yet go away once they are.
+5. **Stop at the core.** Say briefly what you made and which screens are left, and ask whether to go on like this. If the direction is wrong, this is the cheapest place to fix it. Go straight on when the user asked for everything, or when nobody can answer.
+6. **Check the whole.** With the rest made, it is done when the tools report no problems and you have followed the flow from start to end with `see_screen` and no screen. Say so if you could not see the pictures.
 
-- **틀:** 메시지 하나에 `ContainerBuilder` 하나. 위에서부터 제목, 내용, 할 일(버튼과 메뉴), 작은 글 순서예요.
-- **제목:** 목록이나 설정은 이름이 제목이에요(`### 대기열`). 결과 화면은 **결과가 제목**이에요. "출석했어요"보다 `## 12일 연속 출석`이 나아요. 사람들이 채널에서 읽는 것은 거의 제목뿐이에요.
-- **내용:** 굵은 글은 덩어리마다 하나까지(목록은 항목마다 하나). 덜 중요한 것은 `-#` 작은 글로 내려요(쪽수, 요청한 사람, 언제 닫히는지).
-- **구분선:** 성격이 다른 덩어리 사이에 한 번. 보통 내용과 할 일 사이예요.
-- **색(`setAccentColor`):** 봇의 색 하나로 통일하거나 비워 둬요. 빨강은 지우기 전과 실패에만 써요. 날마다 보는 성공은 봇의 색 그대로예요.
-- **그림:** 정사각형 표지나 프로필은 `Section`의 `Thumbnail`, 그림 자체가 내용이면 `MediaGallery`예요. 설명 글(`setDescription`)을 넣어요.
-- **시각:** `<t:초:R>`(3시간 전)이나 `<t:초:f>`를 써요. 보는 사람의 시간대로 바뀌어요. 표처럼 칸을 맞춘 글은 휴대폰에서 흐트러지니 한 줄에 하나씩 써요.
+## The card
 
-## 누르는 것
+- **Frame:** one `ContainerBuilder` per message. From the top: title, content, actions (buttons and menus), small print.
+- **Title:** a list or settings screen is titled with its name (`### Queue`). On a result screen, **the result is the title**: `## 12 days in a row` rather than "Checked in". In a channel, people read little more than the title.
+- **Content:** at most one bold thing per block (in a list, one per item). Put what matters less in small print with `-#`: page numbers, who asked, when it closes.
+- **Separator:** once, between blocks of a different kind. Usually between content and actions.
+- **Color (`setAccentColor`):** one color for the whole bot, or none. Red only before deleting and for failures. An everyday success keeps the bot's color.
+- **Pictures:** square covers and profile pictures go in a `Section` as a `Thumbnail`. When the picture is the content, use a `MediaGallery`. Add a description (`setDescription`).
+- **Times:** `<t:seconds:R>` (3 hours ago) or `<t:seconds:f>`, which follow the reader's time zone. Text lined up in columns falls apart on a phone: write one item per line.
 
-| 고를 때 | 써요 |
+## Controls
+
+| To choose | Use |
 |---|---|
-| 할 일이 1개에서 4개 | 버튼. 권하는 것 하나만 `Primary`, 나머지는 `Secondary` |
-| 여러 항목에서 하나 고르기 | `StringSelect`. 선택지마다 `description`으로 구별할 것을 적어요 |
-| 항목 2개에서 5개에 같은 일 하나씩 | `Section`마다 버튼 하나. 항목 하나가 부품 3개라서 많아지면 메뉴로 바꿔요 |
-| 사람, 역할, 채널 | 전용 메뉴(`UserSelect`, `RoleSelect`, `ChannelSelect`). 25개 제한이 없고 검색도 돼요 |
-| 글자나 숫자를 받기 | 입력창 |
-| 켜고 끄기 | 버튼 하나. 글자에 지금 상태를 써요("알림 켜짐") |
+| 1 to 4 actions | Buttons. Only the recommended one is `Primary`, the others `Secondary` |
+| One of several items | `StringSelect`, with a `description` on each option that tells them apart |
+| The same single action on 2 to 5 items | A `Section` with a button for each. An item takes three components, so with more, use a menu |
+| A person, role or channel | Their own menus (`UserSelect`, `RoleSelect`, `ChannelSelect`): no limit of 25, and searchable |
+| Text or numbers | A modal |
+| On or off | One button whose label is the current state ("Reminders on") |
 
-- **글자:** 누르면 일어날 일을 짧은 동사로. "확인"보다 "지우기"가 나아요. 메뉴의 자리 글도 할 일이에요("뺄 곡 고르기").
-- **순서:** 권하는 것이 맨 앞, 되돌릴 수 없는 것(`Danger`)이 맨 뒤예요. `Danger`는 곧바로 실행하지 않고 확인 화면을 거쳐요.
-- **자리:** 지금 못 누르는 버튼은 빼지 말고 `setDisabled(true)`로 둬요. 첫 쪽의 "이전"이 사라지면 "다음"이 움직여서 잘못 눌러요.
-- **이모지:** 버튼에는 글자 없이 뜻이 통할 때만(재생, 이전, 다음).
-- **줄:** 글자 버튼은 한 줄에 3개까지가 휴대폰에서 편해요. 아이콘 버튼만 5개를 채워요.
-- **`custom_id`:** `화면:할일`(`queue:clear`).
-- **메뉴 선택지:** `label`과 `description`은 그냥 글자예요. 굵은 글, `<t:…>`, `<@…>`가 안 바뀌고 100자까지라서, 날짜와 이름을 글로 적어요.
+- **Labels:** what happens when it is pressed, as a short verb. "Delete" is better than "OK". The placeholder of a menu is an action too ("Pick a song to remove").
+- **Order:** the recommended one first, the one that cannot be undone (`Danger`) last. `Danger` never acts at once: it goes through a confirmation.
+- **Position:** keep a button that cannot be pressed now, with `setDisabled(true)`. If "Previous" disappears on the first page, "Next" moves and gets pressed by mistake.
+- **Emoji:** on buttons, only where it is understood without words (play, previous, next).
+- **Rows:** up to three text buttons in a row are comfortable on a phone. Only icon buttons fill all five.
+- **`custom_id`:** `screen:action` (`queue:clear`).
+- **Menu options:** `label` and `description` are plain text, up to 100 characters. Bold, `<t:…>` and `<@…>` do not work there, so write dates and names out.
 
-## 보기 좋게 꾸미기
+## Making it a pleasure to look at
 
-사용자가 예쁘게 해 달라고 했거나 사람들이 날마다 보는 화면이면, 버튼이나 구분선을 늘리는 대신 **그 봇만의 소재 하나**를 정해서 모든 화면에 써요. 출석이면 도장판, 낚시면 물고기, 음악이면 앨범 표지예요.
+When the user asks for something pretty, or people will see the screen every day, do not add buttons and separators. Choose **one motif that belongs to this bot** and use it on every screen: a stamp card for attendance, fish for fishing, album covers for music.
 
-- 소재로 값을 보여 줘요. "5/7"보다 도장 다섯 개와 빈칸 두 개가 한눈에 들어와요. 뜻을 나르는 그림이라 장식이 아니에요.
-- 그림은 직접 그려 넣을 수 있어요. 128px 정사각형 PNG를 만들어 `add_emoji`로 올리고, 글에서는 `${emoji('stamp')}`, 버튼에서는 `.setEmoji(emoji('stamp'))`로 써요. 어두운 배경에서 보이는지 확인해요. 색은 두세 가지로, 카드의 색과 맞춰요.
-- 특별한 날(보상 받는 날, 1등)만 카드 색과 제목을 다르게 해요. 날마다 화려하면 특별한 날이 안 보여요.
+- Show values with the motif. Five stamps and two empty places are taken in faster than "5/7". It carries meaning, so it is not decoration.
+- You can draw the pictures yourself. Make a square PNG of 128 px, add it with `add_emoji`, and write `${emoji('stamp')}` in text or `.setEmoji(emoji('stamp'))` on a button. Check that it can be seen on a dark card. Two or three colors, in tune with the card.
+- Give only special days (a reward, first place) another card color and title. If every day is festive, none is.
 
-## 입력창
+## Modals
 
-- 꼭 필요한 것만 물어요. 한두 칸이 좋아요.
-- `Label`은 무엇을 적는지, `description`은 조건, `placeholder`는 예시예요. `placeholder`는 치기 시작하면 사라지니 조건을 거기에 적지 않아요.
-- 누구에 관한 일인지는 맨 위에 `addTextDisplayComponents`로 적어요("@민지님에게 경고를 줘요").
-- 고칠 때는 지금 값을 `setValue`로 채워 둬요.
-- 정해진 것 중에 고르는 값은 글자로 받지 말고 `Label` 안에 선택 메뉴를 넣어요.
-- **입력창을 낸 답으로 다른 입력창을 열 수 없어요.** 잘못 적었으면 이유와 "다시 적기" 버튼이 있는 메시지로 답해요. 편집기는 이것을 잡지 못해요.
+- Ask only for what is needed. One or two fields are good.
+- `Label` says what to write, `description` the conditions, `placeholder` an example. The placeholder disappears on the first key, so conditions do not belong there.
+- Say who it is about at the top, with `addTextDisplayComponents` ("Warning for @minji").
+- When editing, fill in the current value with `setValue`.
+- For a value out of a fixed set, put a select menu in the `Label` instead of asking for text.
+- **The answer to a modal cannot be another modal.** On bad input, answer with a message that has the reason and a "Try again" button. The editor does not catch this.
 
-## 상태
+## States
 
-| 상태 | 화면에 있어야 할 것 |
+| State | What the screen has |
 |---|---|
-| 비어 있음 | 비었다는 말, 채우는 버튼 |
-| 못 함(권한, 조건) | 왜 안 되는지, 어떻게 하면 되는지. `ephemeral` |
-| 잘못 적음 | 무엇이 틀렸는지, 다시 적기 |
-| 지우기 전 | 무엇이 몇 개 사라지는지, "지우기"와 "취소". 하려는 일이 취소면 "경고 취소하기"와 "돌아가기" |
-| 됐음 | 바뀐 결과. 바뀐 화면을 바로 보여 줄 수 있으면 따로 만들지 않아요 |
-| 오래 걸림 | 3초를 넘기는 일이면 하는 중이라는 화면 |
+| Empty | That it is empty, and a button to fill it |
+| Not possible (permission, condition) | Why not, and what would make it possible. `ephemeral` |
+| Bad input | What is wrong, and "Try again" |
+| Before deleting | What disappears and how much, "Delete" and "Cancel". When the action itself is a cancellation, "Cancel the warning" and "Go back" |
+| Done | The new state. Not needed when the updated screen shows it already |
+| Slow | If it takes more than 3 seconds, a screen that says it is being done |
 
-`ephemeral: true`는 누른 사람에게만 보여요. 설정, 확인, 거절처럼 혼자 볼 것에 쓰고, 채널에 남아야 할 결과에는 쓰지 않아요. 한 메시지는 만들어질 때 정해진 대로 남으니, 버튼으로 같은 메시지를 바꿔 가는 화면들은 이 값이 같아야 해요.
+`ephemeral: true` is seen only by the person who pressed. Use it for what concerns only them, such as settings, confirmations and refusals, and not for results that should stay in the channel. A message stays what it was when it was sent, so screens that replace each other in one message must agree on it.
 
-채널에 보이는 카드의 버튼은 아무나 눌러요. 누른 사람 기준으로 움직이는 일("나도 출석하기")만 두고, 누른 사람만의 결과("내 순위")는 `ephemeral` 화면으로 답해요. 벌점이나 신고처럼 남에게 불편한 일은 채널에 이유까지 적을지 먼저 생각하고, 정하기 어려우면 사용자에게 물어요.
+Anyone can press a button on a card in a channel. Keep only those that act for whoever presses ("Check in too"), and answer personal results ("My rank") with an `ephemeral` screen. For something unpleasant about a person, such as a warning or a report, think first whether the reason belongs in the channel, and ask the user if it is hard to say.
 
-## 흐름과 코드
+## Flow and code
 
-- `.to('화면', '상황')`은 결과가 갈릴 때 여러 번 붙여요. `.to('queue').to('queue-full', '자리가 없음')`. 한 번에 둘 다 일어나면 상황에 그렇게 적어요(`'채널에도 알림'`). 누르지 않아도 바뀌는 화면은 그 일을 시작한 버튼에 적어요(`.to('bite', '조금 뒤 저절로')`). 버튼이 명령과 똑같이 갈리면 가장 흔한 화면 하나에만 `'명령과 같은 결과'`로 이어요.
-- 명령이 상황에 따라 다른 화면을 띄우면 `flow.ts`에 `command`를 상황마다 적어요.
-- 사용자가 그림에서 끌어 옮길 부품은 하나씩 풀어 써요. 반복문이 만든 부품은 옮길 수 없어요. 목록의 글과 선택지는 `map`이 맞아요.
-- 에이전트 여럿이 같이 만들면 도구의 `agent`에 저마다 이름을 넣고, 한 화면은 한 명만 고쳐요.
+- Chain `.to('screen', 'when')` when there are several outcomes: `.to('queue').to('queue-full', 'no room left')`. When both happen at once, say so (`'also posted in the channel'`). A screen that comes without a press is written on the button that started it (`.to('bite', 'by itself, a little later')`). When a button has the same outcomes as a command, link only the most common one, with `'same as the command'`.
+- When a command opens different screens, write a `command` for each case in `flow.ts`.
+- Write out components one by one if the user should be able to drag them. Those made in a loop cannot be moved. For lines of text and options, `map` is right.
+- When several agents work together, each passes its own name as `agent`, and one screen is changed by one agent only.
 
-## 훑어보기
+## Review
 
-화면마다 그림을 보고 물어요. 하나라도 아니면 고쳐요.
+Look at the picture of every screen and ask. Fix it if any answer is no.
 
-1. 제목과 굵은 글만 읽어도 무슨 화면인지 알 수 있나요?
-2. `Primary` 버튼이 하나 이하인가요? 보기만 하는 화면에는 없어도 돼요.
-3. 지워도 뜻이 그대로인 글, 이모지, 구분선이 남아 있나요?
-4. 가장 긴 견본 값이 들어가도 읽히나요?
-5. 잘못 눌렀을 때 돌아올 길이 있나요?
+1. Do the title and the bold text alone tell what the screen is?
+2. Is there at most one `Primary` button? A screen that is only read may have none.
+3. Would something be lost if you took away any text, emoji or separator?
+4. Can it still be read with the longest sample value?
+5. Is there a way back after pressing the wrong thing?
 
-마치면 만든 화면과 흐름을 짧게 말하고, 정하기 어려웠던 것이 있으면 하나만 물어요.
+At the end, say briefly which screens and flow you made. If something was hard to decide, ask about one thing.

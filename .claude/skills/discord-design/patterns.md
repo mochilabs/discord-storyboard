@@ -1,16 +1,16 @@
-# 화면 견본
+# Sample screens
 
-일정 봇 하나를 이어지는 화면으로 만든 거예요. 모양은 가져다 쓰고, 말과 값은 봇에 맞게 바꾸세요. 이 코드는 `app/test/skill.test.ts`가 문제없이 그려지는지 검사해요.
+One events bot, made of connected screens. Take the shapes, and change the words and values to fit your bot and the user's language. `app/test/skill.test.ts` checks that this code draws without a problem.
 
-## 견본 값과 명령
+## Sample data and commands
 
 ```ts
 // shared.ts
-// 두 번째 이름은 일부러 길어요.
+// The second name is long on purpose.
 export const events = [
-  { name: '금요일 내전', at: 1798801200, going: 8 },
-  { name: '신규 길드원 환영회 겸 보스 레이드 공략 설명회 (디스코드 스테이지)', at: 1798974000, going: 23 },
-  { name: '정기 회의', at: 1799406000, going: 5 },
+  { name: 'Friday scrim', at: 1798801200, going: 8 },
+  { name: 'Welcome party for new guild members and a walkthrough of the boss raid (Discord Stage)', at: 1798974000, going: 23 },
+  { name: 'Weekly meeting', at: 1799406000, going: 5 },
 ];
 ```
 
@@ -18,15 +18,15 @@ export const events = [
 // flow.ts
 import { command } from 'discord-storyboard';
 
-command('/일정', 'events');
-command('/일정', 'events-empty', '잡힌 일정이 없음');
-command('/일정설정', 'settings');
-command('/일정설정', 'no-permission', '서버 관리 권한이 없음');
+command('/events', 'events');
+command('/events', 'events-empty', 'nothing is planned');
+command('/events-settings', 'settings');
+command('/events-settings', 'no-permission', 'may not manage the server');
 ```
 
-## 목록: 고르기와 쪽 넘기기
+## List: picking one, and pages
 
-항목은 글로 보여 주고 고르는 일은 메뉴가 해요. 첫 쪽에서도 "이전"이 자리를 지켜요.
+Text shows the items and a menu picks one. "Previous" keeps its place on the first page.
 
 ```ts
 // screens/events.ts
@@ -34,43 +34,43 @@ import { ButtonBuilder, ButtonStyle, ContainerBuilder, StringSelectMenuBuilder, 
 import { screen } from 'discord-storyboard';
 import { events } from '../shared';
 
-export default screen('일정 목록', new ContainerBuilder()
-  .addTextDisplayComponents((text) => text.setContent('### 다가오는 일정'))
-  .addTextDisplayComponents((text) => text.setContent(events.map((e) => `**${e.name}**\n<t:${e.at}:f>, ${e.going}명 참가`).join('\n\n')))
+export default screen('Event list', new ContainerBuilder()
+  .addTextDisplayComponents((text) => text.setContent('### Upcoming events'))
+  .addTextDisplayComponents((text) => text.setContent(events.map((e) => `**${e.name}**\n<t:${e.at}:f>, ${e.going} going`).join('\n\n')))
   .addSeparatorComponents((line) => line)
   .addActionRowComponents((row) => row.addComponents(
     new StringSelectMenuBuilder()
       .setCustomId('events:pick')
-      .setPlaceholder('자세히 볼 일정 고르기')
+      .setPlaceholder('Pick an event to see more')
       .to('event')
-      .addOptions(events.map((e, i) => new StringSelectMenuOptionBuilder().setLabel(e.name).setValue(String(i)).setDescription(`${e.going}명 참가`))),
+      .addOptions(events.map((e, i) => new StringSelectMenuOptionBuilder().setLabel(e.name).setValue(String(i)).setDescription(`${e.going} going`))),
   ))
   .addActionRowComponents((row) => row.addComponents(
-    new ButtonBuilder().setCustomId('events:new').setLabel('일정 만들기').setStyle(ButtonStyle.Primary).to('event-form'),
-    new ButtonBuilder().setCustomId('events:prev').setLabel('이전').setStyle(ButtonStyle.Secondary).setDisabled(true).to('events'),
-    new ButtonBuilder().setCustomId('events:next').setLabel('다음').setStyle(ButtonStyle.Secondary).to('events'),
+    new ButtonBuilder().setCustomId('events:new').setLabel('Plan an event').setStyle(ButtonStyle.Primary).to('event-form'),
+    new ButtonBuilder().setCustomId('events:prev').setLabel('Previous').setStyle(ButtonStyle.Secondary).setDisabled(true).to('events'),
+    new ButtonBuilder().setCustomId('events:next').setLabel('Next').setStyle(ButtonStyle.Secondary).to('events'),
   ))
-  .addTextDisplayComponents((text) => text.setContent('-# 1쪽, 전체 3쪽')));
+  .addTextDisplayComponents((text) => text.setContent('-# Page 1 of 3')));
 ```
 
-## 빈 화면
+## Empty
 
 ```ts
 // screens/events-empty.ts
 import { ButtonBuilder, ButtonStyle, ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 
-export default screen('일정 없음', new ContainerBuilder()
-  .addTextDisplayComponents((text) => text.setContent('### 다가오는 일정'))
-  .addTextDisplayComponents((text) => text.setContent('아직 잡힌 일정이 없어요. 만들면 이 채널에 알려 드려요.'))
+export default screen('No events', new ContainerBuilder()
+  .addTextDisplayComponents((text) => text.setContent('### Upcoming events'))
+  .addTextDisplayComponents((text) => text.setContent('Nothing is planned yet. New events are announced in this channel.'))
   .addActionRowComponents((row) => row.addComponents(
-    new ButtonBuilder().setCustomId('events-empty:new').setLabel('일정 만들기').setStyle(ButtonStyle.Primary).to('event-form'),
+    new ButtonBuilder().setCustomId('events-empty:new').setLabel('Plan an event').setStyle(ButtonStyle.Primary).to('event-form'),
   )));
 ```
 
-## 상세
+## Details
 
-권하는 일이 맨 앞, 지우기가 맨 뒤예요. 지우기는 확인 화면으로 가요.
+The recommended action comes first and deleting last. Deleting goes to a confirmation.
 
 ```ts
 // screens/event.ts
@@ -80,83 +80,83 @@ import { events } from '../shared';
 
 const event = events[1]!;
 
-export default screen('일정', new ContainerBuilder()
+export default screen('Event', new ContainerBuilder()
   .addTextDisplayComponents((text) => text.setContent(`### ${event.name}`))
-  .addTextDisplayComponents((text) => text.setContent(`<t:${event.at}:F> (<t:${event.at}:R>)\n**${event.going}명** 참가`))
+  .addTextDisplayComponents((text) => text.setContent(`<t:${event.at}:F> (<t:${event.at}:R>)\n**${event.going}** going`))
   .addSeparatorComponents((line) => line)
   .addActionRowComponents((row) => row.addComponents(
-    new ButtonBuilder().setCustomId('event:join').setLabel('참가하기').setStyle(ButtonStyle.Primary).to('joined'),
-    new ButtonBuilder().setCustomId('event:back').setLabel('목록으로').setStyle(ButtonStyle.Secondary).to('events'),
-    new ButtonBuilder().setCustomId('event:delete').setLabel('지우기').setStyle(ButtonStyle.Danger).to('event-delete').to('no-permission', '만든 사람이 아님'),
+    new ButtonBuilder().setCustomId('event:join').setLabel('Join').setStyle(ButtonStyle.Primary).to('joined'),
+    new ButtonBuilder().setCustomId('event:back').setLabel('All events').setStyle(ButtonStyle.Secondary).to('events'),
+    new ButtonBuilder().setCustomId('event:delete').setLabel('Delete').setStyle(ButtonStyle.Danger).to('event-delete').to('no-permission', 'someone else planned it'),
   ))
-  .addTextDisplayComponents((text) => text.setContent('-# <@123456789012345678>님이 만들었어요')));
+  .addTextDisplayComponents((text) => text.setContent('-# Planned by <@123456789012345678>')));
 ```
 
-## 결과와 진행
+## Result with progress
 
-결과가 제목이에요. 진행은 그림으로 보여 주고, 다음에 무엇이 있는지 한 줄로 말해요. 네모 대신 봇의 소재를 그려 `emoji()`로 바꾸면 더 좋아요. 채널에 보이는 카드라서 첫 버튼은 읽는 사람이 자기 일로 누르는 버튼이에요.
+The result is the title. Progress is shown as a picture, and one line says what comes next. It gets better when you draw the bot's motif in place of the squares and use it with `emoji()`. The card is in a channel, so its first button is one that readers press for themselves.
 
 ```ts
 // screens/joined.ts
 import { ButtonBuilder, ButtonStyle, ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 
-export default screen('참가 완료', new ContainerBuilder()
+export default screen('Joined', new ContainerBuilder()
   .setAccentColor(0x4f9d69)
   .addSectionComponents((section) => section
-    .addTextDisplayComponents((text) => text.setContent('## 이번 달 5번째 참가\n<@123456789012345678>님이 **금요일 내전**에 와요'))
-    .setThumbnailAccessory((image) => image.setURL('https://cdn.discordapp.com/embed/avatars/2.png').setDescription('참가한 사람의 프로필 사진')))
-  .addTextDisplayComponents((text) => text.setContent('🟩🟩🟩🟩🟩⬜⬜\n2번 더 오면 개근 역할을 받아요'))
+    .addTextDisplayComponents((text) => text.setContent('## 5th event this month\n<@123456789012345678> is coming to **Friday scrim**'))
+    .setThumbnailAccessory((image) => image.setURL('https://cdn.discordapp.com/embed/avatars/2.png').setDescription('Profile picture of the person who joined')))
+  .addTextDisplayComponents((text) => text.setContent('🟩🟩🟩🟩🟩⬜⬜\n2 more for the Regular role'))
   .addActionRowComponents((row) => row.addComponents(
-    new ButtonBuilder().setCustomId('joined:me').setLabel('나도 참가하기').setStyle(ButtonStyle.Primary).to('joined'),
-    new ButtonBuilder().setCustomId('joined:ranking').setLabel('랭킹 보기').setStyle(ButtonStyle.Secondary).to('ranking'),
+    new ButtonBuilder().setCustomId('joined:me').setLabel('Join too').setStyle(ButtonStyle.Primary).to('joined'),
+    new ButtonBuilder().setCustomId('joined:ranking').setLabel('Ranking').setStyle(ButtonStyle.Secondary).to('ranking'),
   )));
 ```
 
-## 랭킹
+## Ranking
 
-세 명만 크게, 나머지는 한 줄씩. 내 순위는 순위 밖이어도 늘 보여요. 숫자를 "4위"로 쓰면 이름의 길이가 달라도 읽기 쉬워요.
+Only the top three stand out, the others take a line each. Your own rank is always there, even far down. Write ranks as text ("4th"), which reads well next to names of any length.
 
 ```ts
 // screens/ranking.ts
 import { ButtonBuilder, ButtonStyle, ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 
-const top = [['하린', 21], ['moonlight', 18], ['새벽 세시에도 깨어 있는…', 17]] as const;
-const rest = [['도윤', 12], ['Jun', 11], ['감자튀김', 9]] as const;
+const top = [['harin', 21], ['moonlight', 18], ['still awake at three in the m…', 17]] as const;
+const rest = [['doyun', 12], ['Jun', 11], ['potato chips', 9]] as const;
 
-export default screen('참가 랭킹', new ContainerBuilder()
-  .addTextDisplayComponents((text) => text.setContent('### 이번 달 참가 랭킹'))
-  .addTextDisplayComponents((text) => text.setContent(top.map(([name, n], i) => `${['🥇', '🥈', '🥉'][i]} **${name}** ${n}번`).join('\n')))
-  .addTextDisplayComponents((text) => text.setContent(rest.map(([name, n], i) => `${i + 4}위 ${name} ${n}번`).join('\n')))
+export default screen('Ranking', new ContainerBuilder()
+  .addTextDisplayComponents((text) => text.setContent('### Most events this month'))
+  .addTextDisplayComponents((text) => text.setContent(top.map(([name, n], i) => `${['🥇', '🥈', '🥉'][i]} **${name}** ${n} events`).join('\n')))
+  .addTextDisplayComponents((text) => text.setContent(rest.map(([name, n], i) => `${i + 4}th ${name}, ${n} events`).join('\n')))
   .addSeparatorComponents((line) => line)
-  .addTextDisplayComponents((text) => text.setContent('나는 **23위**, 5번 참가했어요'))
+  .addTextDisplayComponents((text) => text.setContent('You are **23rd**, with 5 events'))
   .addActionRowComponents((row) => row.addComponents(
-    new ButtonBuilder().setCustomId('ranking:events').setLabel('다가오는 일정 보기').setStyle(ButtonStyle.Secondary).to('events'),
+    new ButtonBuilder().setCustomId('ranking:events').setLabel('Upcoming events').setStyle(ButtonStyle.Secondary).to('events'),
   )), { ephemeral: true });
 ```
 
-## 입력창과 잘못 적었을 때
+## Modal, and bad input
 
-입력창에서 바로 다른 입력창으로 갈 수 없어서, 틀리면 버튼이 있는 메시지를 거쳐요.
+A modal cannot lead straight to another modal, so bad input goes by way of a message with a button.
 
 ```ts
 // screens/event-form.ts
 import { ModalBuilder, TextInputStyle } from 'discord.js';
 import { screen } from 'discord-storyboard';
 
-export default screen('일정 만들기', new ModalBuilder()
+export default screen('Plan an event', new ModalBuilder()
   .setCustomId('event-form')
-  .setTitle('일정 만들기')
+  .setTitle('Plan an event')
   .to('event')
-  .to('event-form-wrong', '날짜를 읽을 수 없음')
+  .to('event-form-wrong', 'the date cannot be read')
   .addLabelComponents((label) => label
-    .setLabel('이름')
-    .setTextInputComponent((input) => input.setCustomId('name').setStyle(TextInputStyle.Short).setMaxLength(80).setPlaceholder('금요일 내전')))
+    .setLabel('Name')
+    .setTextInputComponent((input) => input.setCustomId('name').setStyle(TextInputStyle.Short).setMaxLength(80).setPlaceholder('Friday scrim')))
   .addLabelComponents((label) => label
-    .setLabel('날짜와 시각')
-    .setDescription('한국 시간이에요. 지난 시각은 쓸 수 없어요.')
-    .setTextInputComponent((input) => input.setCustomId('at').setStyle(TextInputStyle.Short).setPlaceholder('1월 2일 오후 8시'))));
+    .setLabel('Date and time')
+    .setDescription('In the time zone of the server. It has to be in the future.')
+    .setTextInputComponent((input) => input.setCustomId('at').setStyle(TextInputStyle.Short).setPlaceholder('January 2, 8 pm'))));
 ```
 
 ```ts
@@ -164,17 +164,17 @@ export default screen('일정 만들기', new ModalBuilder()
 import { ButtonBuilder, ButtonStyle, ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 
-export default screen('날짜 다시 적기', new ContainerBuilder()
-  .addTextDisplayComponents((text) => text.setContent('### 날짜를 알아볼 수 없어요'))
-  .addTextDisplayComponents((text) => text.setContent('적은 값: 담주 금욜쯤\n`1월 2일 오후 8시`처럼 적어 주세요. 이름은 그대로 남아 있어요.'))
+export default screen('Date not read', new ContainerBuilder()
+  .addTextDisplayComponents((text) => text.setContent('### That date cannot be read'))
+  .addTextDisplayComponents((text) => text.setContent('You wrote: friday-ish\nWrite it like `January 2, 8 pm`. The name is still there.'))
   .addActionRowComponents((row) => row.addComponents(
-    new ButtonBuilder().setCustomId('event-form-wrong:again').setLabel('다시 적기').setStyle(ButtonStyle.Primary).to('event-form'),
+    new ButtonBuilder().setCustomId('event-form-wrong:again').setLabel('Try again').setStyle(ButtonStyle.Primary).to('event-form'),
   )), { ephemeral: true });
 ```
 
-## 지우기 전 확인, 지운 뒤
+## Before deleting, and after
 
-무엇이 사라지는지 이름과 수로 말해요. 누른 사람에게만 보이는 새 메시지라서, 채널의 일정은 그대로 두고 물어요. 여기서는 지우기가 하려던 일이라서 앞에 와요.
+It says what disappears, by name and number. It is a new message that only the person who pressed can see, so the event in the channel stays as it is meanwhile. Deleting is what they came for, so here it comes first.
 
 ```ts
 // screens/event-delete.ts
@@ -184,13 +184,13 @@ import { events } from '../shared';
 
 const event = events[1]!;
 
-export default screen('일정 지우기', new ContainerBuilder()
+export default screen('Delete event', new ContainerBuilder()
   .setAccentColor(0xda373c)
-  .addTextDisplayComponents((text) => text.setContent('### 이 일정을 지울까요?'))
-  .addTextDisplayComponents((text) => text.setContent(`**${event.name}**\n참가한 ${event.going}명에게 취소됐다고 알려요. 되돌릴 수 없어요.`))
+  .addTextDisplayComponents((text) => text.setContent('### Delete this event?'))
+  .addTextDisplayComponents((text) => text.setContent(`**${event.name}**\n${event.going} people are told that it is canceled. This cannot be undone.`))
   .addActionRowComponents((row) => row.addComponents(
-    new ButtonBuilder().setCustomId('event-delete:yes').setLabel('지우기').setStyle(ButtonStyle.Danger).to('event-deleted'),
-    new ButtonBuilder().setCustomId('event-delete:no').setLabel('취소').setStyle(ButtonStyle.Secondary).to('event', '이 안내만 닫힘'),
+    new ButtonBuilder().setCustomId('event-delete:yes').setLabel('Delete').setStyle(ButtonStyle.Danger).to('event-deleted'),
+    new ButtonBuilder().setCustomId('event-delete:no').setLabel('Cancel').setStyle(ButtonStyle.Secondary).to('event', 'only this notice closes'),
   )), { ephemeral: true });
 ```
 
@@ -199,41 +199,41 @@ export default screen('일정 지우기', new ContainerBuilder()
 import { ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 
-export default screen('일정 지움', new ContainerBuilder()
-  .addTextDisplayComponents((text) => text.setContent('일정을 지우고 23명에게 알렸어요.')), { ephemeral: true });
+export default screen('Event deleted', new ContainerBuilder()
+  .addTextDisplayComponents((text) => text.setContent('The event is deleted, and 23 people were told.')), { ephemeral: true });
 ```
 
-## 거절 안내
+## Refusal
 
-막다른 화면이라서 버튼이 없어요. 대신 어떻게 하면 되는지 말해요.
+It ends here, so there is no button. Instead it says what would make it possible.
 
 ```ts
 // screens/no-permission.ts
 import { ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 
-export default screen('권한 없음', new ContainerBuilder()
-  .addTextDisplayComponents((text) => text.setContent('### 바꿀 권한이 없어요'))
-  .addTextDisplayComponents((text) => text.setContent('일정을 만든 사람이나 **서버 관리** 권한이 있는 사람만 할 수 있어요.')), { ephemeral: true });
+export default screen('No permission', new ContainerBuilder()
+  .addTextDisplayComponents((text) => text.setContent('### You cannot change this'))
+  .addTextDisplayComponents((text) => text.setContent('Only the person who planned the event, or someone with **Manage Server**, can.')), { ephemeral: true });
 ```
 
-## 설정
+## Settings
 
-지금 값이 그대로 보이고, 고르면 바로 저장돼요. 채널은 전용 메뉴로 골라요.
+The current values are what you see, and a choice is saved at once. A channel is picked with its own menu.
 
 ```ts
 // screens/settings.ts
 import { ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, ChannelType, ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 
-export default screen('일정 설정', new ContainerBuilder()
-  .addTextDisplayComponents((text) => text.setContent('### 일정 설정'))
+export default screen('Event settings', new ContainerBuilder()
+  .addTextDisplayComponents((text) => text.setContent('### Event settings'))
   .addSectionComponents((section) => section
-    .addTextDisplayComponents((text) => text.setContent('**시작 전 알림**\n시작 30분 전에 참가자를 불러요.'))
-    .setButtonAccessory((button) => button.setCustomId('settings:remind').setLabel('켜짐').setStyle(ButtonStyle.Secondary).to('settings')))
-  .addTextDisplayComponents((text) => text.setContent('**알림을 보낼 채널**'))
+    .addTextDisplayComponents((text) => text.setContent('**Reminder**\nCalls everyone who joined, 30 minutes before the start.'))
+    .setButtonAccessory((button) => button.setCustomId('settings:remind').setLabel('On').setStyle(ButtonStyle.Secondary).to('settings')))
+  .addTextDisplayComponents((text) => text.setContent('**Channel for announcements**'))
   .addActionRowComponents((row) => row.addComponents(
-    new ChannelSelectMenuBuilder().setCustomId('settings:channel').setPlaceholder('채널 고르기').setChannelTypes(ChannelType.GuildText).setDefaultChannels('234567890123456789').to('settings'),
+    new ChannelSelectMenuBuilder().setCustomId('settings:channel').setPlaceholder('Pick a channel').setChannelTypes(ChannelType.GuildText).setDefaultChannels('234567890123456789').to('settings'),
   ))
-  .addTextDisplayComponents((text) => text.setContent('-# 고르면 바로 저장돼요')), { ephemeral: true });
+  .addTextDisplayComponents((text) => text.setContent('-# Saved as soon as you choose')), { ephemeral: true });
 ```

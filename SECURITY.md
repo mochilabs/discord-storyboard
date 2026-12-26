@@ -1,6 +1,6 @@
 # Security
 
-Please report a vulnerability privately, through **Security → Report a vulnerability** on this repository, and not in a public issue. 취약점은 공개 이슈 대신 저장소의 **Security → Report a vulnerability**로 알려 주세요.
+Please report a vulnerability privately, through **Security → Report a vulnerability** on this repository, and not in a public issue.
 
 What matters most here:
 

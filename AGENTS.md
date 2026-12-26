@@ -9,4 +9,5 @@ Two kinds of work happen here.
 - Before you finish: `npm test` here, and in `app/` `npm test`, `npm run check` and, when something on the page changed, `npm run test:browser`.
 - Code of the screens may be someone else's. It runs only in `app/src/engine/worker.ts` (browser) and `app/server/sandbox.worker.ts` (server), never in the page or in Node itself.
 - `app/server/*.ts` runs in Node without a build, so it uses only syntax that Node can strip.
-- Text people read is in Korean, in short 해요체 sentences. Comments and tests are in English.
+- Documents, comments and tests are in English. The text of the interface is in Korean, in short and polite sentences (해요체).
+- Commit only the files you changed, by name. Others may be working in the same folder.
