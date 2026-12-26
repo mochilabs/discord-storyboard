@@ -5,15 +5,16 @@ import { find, handleOf, insert, move, remove, shape, targetFor, targetForNew, t
 import { readFields, writeField, type Field, type Prop } from '../engine/inspect.ts';
 import { FLOW, SHARED, fileOf, idOf } from '../engine/names.ts';
 import { badId, difference, EXTENSION, exportProject, freeId, merge, type Op, type Project } from '../engine/project.ts';
-import { agentIn, GONE, type AgentMove, type FromServer, type Report } from '../engine/protocol.ts';
+import { agentIn, GONE, type AgentMove, type FromServer, type Report, type ShotAsk } from '../engine/protocol.ts';
 import type { Command, EmojiIds, Failure, Outcome, ScreenResult } from '../engine/run.ts';
 import { Refusal } from '../engine/source.ts';
 import { newMessage, newModal } from '../engine/starter.ts';
 import { unitsAt, worldOf } from '../engine/world.ts';
 import { monaco, setScreenIds } from '../ui/monaco.ts';
-import type { RenderOptions } from '../../../src/index.ts';
+import { previewHtml, type RenderOptions } from '../../../src/index.ts';
 import { boardOf, breaks } from './board.ts';
 import { Runner } from './runner.ts';
+import { shoot } from './shot.ts';
 import { addressOf, ask as request, emojiUrl, PROJECT } from './where.ts';
 
 type Model = monaco.editor.ITextModel;
@@ -66,7 +67,7 @@ interface Group {
 }
 
 /** Done the moment they are told of. The others are told of twice: on the way, and once done. */
-const AT_ONCE = new Set<AgentMove['act']>(['look', 'read', 'show', 'emoji', 'export']);
+const AT_ONCE = new Set<AgentMove['act']>(['look', 'see', 'read', 'show', 'emoji', 'export']);
 const UI = `storyboard:ui:${PROJECT}`;
 const LAST_GOOD = `storyboard:drawn:${PROJECT}`;
 const EMPTY: Project = { order: [], files: {}, trash: [], emojis: {} };
@@ -255,6 +256,15 @@ class Editor {
       case 'show':
         this.show(message.screen);
         break;
+      case 'shoot': {
+        const { ask, ...what } = message;
+        const answer = (rest: object) => this.socket?.readyState === WebSocket.OPEN && this.socket.send(JSON.stringify({ type: 'shot', ask, ...rest }));
+        this.shot(what).then(
+          (shot) => answer({ shot }),
+          (error) => answer({ why: (error as Error).message }),
+        );
+        break;
+      }
       case 'moved':
         if (message.to === undefined) break;
         this.socket!.onclose = null;
@@ -267,6 +277,22 @@ class Editor {
         // Told again after the connection was lost, and known already.
         if (!this.crew.length) for (const { ago, ...move } of message.moves) ago < 60_000 ? this.agentMoved(move, Date.now() - ago) : this.note(move, Date.now() - ago);
     }
+  }
+
+  /** One screen as a page of its own, with the mark of every component when it is to be pressed. */
+  pageOf(id: string, more: Partial<RenderOptions> = {}): string | undefined {
+    const s = this.screens[id];
+    return s && previewHtml({ [id]: { title: s.title, ephemeral: s.ephemeral, ...(s.modal ? { modal: s.tree as any } : { message: s.tree as any }) } }, { ...this.drawing, ...more });
+  }
+  private async shot({ screen, command, phone, menus }: ShotAsk) {
+    if (screen === undefined) {
+      if (command && !this.commands.some((c) => c.name === command)) throw new Refusal(`No command ${command}. Commands: ${[...new Set(this.commands.map((c) => c.name))].join(', ') || 'none'}`);
+      return shoot(this.board.html(command).replace(/<details class="problems"[^]*?<\/details>/, ''), { scale: 1 });
+    }
+    const html = this.pageOf(screen);
+    if (!html) throw new Refusal(`${screen} has never been drawn: ${this.errors[fileOf(screen)]?.message ?? 'it is still being run'}`);
+    const card = phone ? 340 : 460;
+    return shoot(html.replace('</style>', `body{padding:16px}.dsb-sheet{columns:auto}.dsb-card{width:${card}px;margin:0}</style>`), { width: card + 32, scale: 1.5, ...(menus ? { menus } : {}) });
   }
 
   // ---- agents ---------------------------------------------------------------------

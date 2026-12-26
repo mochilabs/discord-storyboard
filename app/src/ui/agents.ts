@@ -8,6 +8,7 @@ export const COLORS = ['#c2410c', '#6d3fd4', '#0f766e', '#b4236a', '#4d7c0f', '#
 document.head.append(Object.assign(document.createElement('style'), { textContent: COLORS.map((c, i) => `.agent-${i}{--agent:${c}}`).join('') }));
 export const DOING: Record<AgentMove['act'], string> = {
   look: '둘러보는 중',
+  see: '그림 보는 중',
   read: '읽는 중',
   write: '고치는 중',
   add: '화면 만드는 중',
@@ -22,6 +23,7 @@ export const DOING: Record<AgentMove['act'], string> = {
 /** The same, once it is over. */
 export const DID: Record<AgentMove['act'], string> = {
   look: '프로젝트를 둘러봄',
+  see: '그림 봄',
   read: '읽음',
   write: '고침',
   add: '화면 만듦',

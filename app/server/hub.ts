@@ -1,6 +1,6 @@
 /** One project: its folder, and the windows it is open in. */
 import type { WebSocket } from 'ws';
-import { GONE, TRAVEL, type AgentMove, type FromEditor, type FromServer, type Report } from '../src/engine/protocol.ts';
+import { GONE, TRAVEL, type AgentMove, type FromEditor, type FromServer, type Report, type Shot, type ShotAsk } from '../src/engine/protocol.ts';
 import { Refusal } from '../src/engine/source.ts';
 import type { Store } from './store.ts';
 
@@ -10,6 +10,8 @@ export class Hub {
   private last?: WebSocket;
   private readonly waiting = new Set<() => void>();
   private count = 0;
+  private readonly shots = new Map<number, (answer: { shot?: Shot; why?: string }) => void>();
+  private asked = 0;
   private readonly moves: Array<AgentMove & { at: number }> = [];
 
   constructor(store: Store) {
@@ -52,6 +54,10 @@ export class Hub {
         for (const wake of this.waiting) wake();
         return;
       }
+      if (message.type === 'shot') {
+        const { ask, shot, why } = message;
+        return this.shots.get(ask)?.({ ...(shot ? { shot } : {}), ...(why ? { why } : {}) });
+      }
       if (message.type !== 'op' && message.type !== 'export') return;
       const { id } = message;
       try {
@@ -88,6 +94,22 @@ export class Hub {
   get editors(): number {
     return this.sockets.size;
   }
+  /** Has the last used editor draw a picture. */
+  async shoot(what: ShotAsk, patience = 10_000): Promise<{ shot?: Shot; why?: string }> {
+    const socket = this.last;
+    if (!socket) return { why: 'No editor is open, and it is the editor that draws the picture. Ask the user to open the project.' };
+    const ask = ++this.asked;
+    try {
+      return await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve({ why: 'The editor did not answer in time. Its window may be asleep. Ask the user to bring it to the front.' }), patience);
+        this.shots.set(ask, (answer) => (clearTimeout(timer), resolve(answer)));
+        this.send(socket, { type: 'shoot', ask, ...what });
+      });
+    } finally {
+      this.shots.delete(ask);
+    }
+  }
+
   /** What the last used editor shows, once it has run the code as it is now. */
   async report(patience = 5000): Promise<{ report: Report; current: boolean } | undefined> {
     const fresh = () => {

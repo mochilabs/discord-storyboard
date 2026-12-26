@@ -689,7 +689,8 @@ async function tool(name: string, args: object): Promise<string> {
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { project, ...args } } }),
   });
   const body = await res.text();
-  return JSON.parse(body.startsWith('{') ? body : /^data: (.*)$/m.exec(body)![1]!).result.content[0].text;
+  const { content } = JSON.parse(body.startsWith('{') ? body : /^data: (.*)$/m.exec(body)![1]!).result;
+  return content[0].text ?? content[0].data;
 }
 
 test('agents are seen at work, each with its own cursor, and can be followed', async () => {
@@ -823,5 +824,30 @@ test('the panel tells what every agent does and did, and whoever only watches is
   assert.deepEqual(await page.locator('.who b').allInnerTexts(), ['디자이너', '작가']);
   assert.match(await page.locator('section[aria-label="에이전트"] header').innerText(), /모두 쉬는 중/);
   assert.match(await card('디자이너').locator('.now').innerText(), /읽음[^]*방금/);
+  clean();
+});
+
+test('an agent gets a picture of a screen, of the flow, and of a phone', async () => {
+  /** Size and the color at a place, as a share of the picture, read by the browser. */
+  const look = (png: string, x: number, y: number) =>
+    page.evaluate(async ([data, px, py]) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const pen = new OffscreenCanvas(img.width, img.height).getContext('2d')!;
+      pen.drawImage(img, 0, 0);
+      return { width: img.width, height: img.height, color: [...pen.getImageData(Math.floor(img.width * px), Math.floor(img.height * py), 1, 1).data.slice(0, 3)] };
+    }, [png, x, y] as const);
+  const one = await look(await tool('see_screen', { id: 'queue' }), 0.5, 0.99);
+  assert.equal(one.width, 738);
+  assert.deepEqual(one.color, [238, 240, 243]);
+  // The card itself is Discord's dark.
+  assert.ok((await look(await tool('see_screen', { id: 'queue' }), 0.9, 0.5)).color.every((c) => c < 60));
+  const phone = await look(await tool('see_screen', { id: 'queue', phone: true }), 0, 0);
+  assert.equal(phone.width, 558);
+  assert.ok(Math.abs(phone.height - one.height) < 40, `${phone.height} is not about ${one.height}`);
+  assert.ok((await look(await tool('see_screen', { id: 'queue', menus: true }), 0, 0)).height > 0);
+  const flow = await look(await tool('see_screen', {}), 0, 0);
+  assert.ok(flow.width > 1400 && flow.height > 600, JSON.stringify(flow));
+  // Nothing of it stays behind, and the window shows what it did.
+  assert.equal(await page.locator('iframe').count(), 1);
   clean();
 });

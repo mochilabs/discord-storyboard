@@ -4,7 +4,6 @@
   import { fileOf } from '../engine/names.ts';
   import { nameOf, typeOf } from '../engine/inspect.ts';
   import { typeOfKind, type Kind, type Target } from '../engine/change.ts';
-  import { previewHtml } from '../../../src/index.ts';
   import { canCreate, UNREACHED } from '../state/board.ts';
   import { app, type What } from '../state/editor.svelte.ts';
   import Icon from './Icon.svelte';
@@ -53,12 +52,7 @@
   const html = $derived.by(() => {
     if (!app.loaded) return '';
     if (app.view === 'flow') return app.board.html(app.only);
-    const s = app.current ? app.screens[app.current] : undefined;
-    if (!s || !app.current) return '<!doctype html><html lang="ko"><head><style></style></head><body></body></html>';
-    return previewHtml(
-      { [app.current]: { title: s.title, ephemeral: s.ephemeral, ...(s.modal ? { modal: s.tree as any } : { message: s.tree as any }) } },
-      { ...app.drawing, mark: (c) => c.__at },
-    );
+    return (app.current && app.pageOf(app.current, { mark: (c) => c.__at })) || '<!doctype html><html lang="ko"><head><style></style></head><body></body></html>';
   });
 
   // Puts the new picture in place without a flash: the page stays, only what is in it changes.

@@ -63,7 +63,7 @@ const tool = async (name: string, args: object = {}) => {
   });
   const body = await res.text();
   const message = JSON.parse(body.startsWith('{') ? body : /^data: (.*)$/m.exec(body)![1]!);
-  return { text: message.result?.content?.[0]?.text ?? JSON.stringify(message), isError: Boolean(message.result?.isError) };
+  return { text: message.result?.content?.[0]?.text ?? JSON.stringify(message), isError: Boolean(message.result?.isError), content: message.result?.content };
 };
 
 test('a new folder gets the starter project as plain files', () => {
@@ -222,6 +222,24 @@ test('a new screen arrives component by component, and what is typed meanwhile s
   await typed;
   assert.equal(store.project.files['screens/typed.ts'], `// mine\n${code}`);
   for (const id of ['steps', 'typed']) store.change({ type: 'delete', id }, 'test');
+});
+
+test('a picture is drawn by an open editor, and its absence is explained', { timeout: 10000 }, async () => {
+  const e = await editor();
+  assert.match((await tool('see_screen', { id: 'nope' })).text, /No screen nope/);
+  const settle = () => e.send({ type: 'report', report: { versions: { ...store.versions }, screens: {}, problems: [] } });
+  settle();
+  const seen = tool('see_screen', { id: 'queue', phone: true });
+  const { ask, screen, phone } = await e.next('shoot');
+  assert.deepEqual([screen, phone], ['queue', true]);
+  e.send({ type: 'shot', ask, shot: { png: PNG.toString('base64'), width: 1, height: 1, missed: 2 } });
+  const { content } = await seen;
+  assert.deepEqual([content[0].type, content[0].data, content[0].mimeType], ['image', PNG.toString('base64'), 'image/png']);
+  assert.match(content[1].text, /as on a phone[^]*2 pictures from the web/);
+
+  const failed = tool('see_screen', { command: '/x' });
+  e.send({ type: 'shot', ask: (await e.next('shoot')).ask, why: 'No command /x.' });
+  assert.match((await failed).text, /No command \/x/);
 });
 
 test('files changed by another program are followed, new ones included', { timeout: 5000 }, async () => {

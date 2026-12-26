@@ -186,6 +186,36 @@ function build(projects: Projects): McpServer {
     }),
   );
   server.registerTool(
+    'see_screen',
+    {
+      description: "Shows you a picture of one screen as the editor draws it. Look at every screen you make or change. Without id it is the whole flow, to follow the lines; its text is small.",
+      inputSchema: z.object({
+        project,
+        id: z.string().optional().describe('Screen ID, such as queue. Leave it out for the flow'),
+        command: z.string().optional().describe('Only the flow of this command, such as /queue'),
+        phone: z.boolean().optional().describe('As narrow as on a phone, where long text wraps'),
+        menus: z.boolean().optional().describe('With select menus open, to see their options'),
+        agent,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    within(async (hub, { id: screen, command, phone, menus, agent: who }) => {
+      const { order } = hub.store.project;
+      if (screen !== undefined && !order.includes(screen)) return fail(`No screen ${screen}. Screens: ${order.join(', ') || 'none'}`);
+      void hub.agent({ name: named(who), act: 'see', ...(screen ? { file: fileOf(screen) } : {}) });
+      const seen = await hub.report();
+      const { shot, why } = await hub.shoot({ ...(screen ? { screen } : {}), ...(command ? { command } : {}), ...(phone ? { phone } : {}), ...(menus ? { menus } : {}) });
+      if (!shot) return fail(why ?? 'The picture could not be made.');
+      const said = [
+        screen ? `${screen}${phone ? ', as on a phone' : ''}` : `The flow${command ? ` of ${command}` : ''}`,
+        ...(seen?.current ? [] : ['The editor has not finished running the newest code, so this may be the version before it.']),
+        ...(screen && seen?.report.screens[screen]?.stopped ? ['The code of this screen stops with an error. This is how it looked before that.'] : []),
+        ...(shot.missed ? [`${shot.missed} pictures from the web could not be read and are gray here. People see them in the editor.`] : []),
+      ];
+      return { content: [{ type: 'image' as const, data: shot.png, mimeType: 'image/png' }, { type: 'text' as const, text: said.join('\n') }] };
+    }),
+  );
+  server.registerTool(
     'edit_file',
     {
       description: 'Replaces one piece of text in a file. old_text must be there exactly once. Safer than write_file while the user is typing.',
