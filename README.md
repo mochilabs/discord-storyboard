@@ -1,119 +1,98 @@
 # discord-storyboard
 
-디스코드 봇의 화면을 `discord.js` 코드로 만들고, 무엇을 누르면 어디로 가는지를 그림으로 보면서 고쳐요. 봇을 켜거나 디스코드에 올리지 않아도 돼요.
+**English** | [한국어](README.ko.md)
 
-![왼쪽에 화면 목록과 코드, 오른쪽에 버튼에서 다음 화면으로 선이 이어진 흐름도가 있는 편집기](docs/editor.png)
+Design the screens of a Discord bot from `discord.js` code, and see how every button leads to the next one. No bot has to run and nothing is sent to Discord.
 
-- **코드가 원본이에요.** 코드를 쓰면 그림이 바뀌고, 그림에서 부품을 끌거나 속성을 고치면 코드가 바뀌어요.
-- **디스코드 제한을 바로 알려 줘요.** 한 줄 버튼 5개, 라벨 80자, 부품 40개 같은 제한을 넘거나 선이 끊기면 그 자리에 보여 줘요.
-- **눌러 볼 수 있어요.** 시뮬레이터에서 버튼을 누르고 입력창을 내면서 흐름을 따라가요.
-- **봇으로 가져가요.** `discord.js`만 쓰는 코드로 내보내거나, 명령 하나를 연결 정보와 함께 zip으로 받아요.
-- **Claude와 같이 써요.** MCP로 일하는 Claude가 이름 달린 커서로 보여요. 디스코드 화면을 디자인하는 스킬도 들어 있어요.
+![The editor: screens grouped by command on the left, code in the middle, and on the right a flow with lines from each button to the screen it opens](docs/editor.png)
 
-아직 만드는 중이고 npm에는 없어요. 디스코드와 똑같이 그리는 것이 아니라 알아볼 수 있게 그려요.
+- **The code is the source.** Write builders and the picture follows. Drag a component or change it in the panel, and the code changes.
+- **Discord's limits, as you type.** Five buttons in a row, 80 characters on a label, 40 components in a message: what goes over, and every line that leads nowhere, is marked where it is.
+- **Try it.** Press buttons and send forms in the simulator, and walk through the flow.
+- **Take it to your bot.** Export plain `discord.js` code, or a zip of one command with how its screens connect.
+- **Work with Claude.** An MCP server lets agents build screens, check them and look at pictures of them, with a cursor of their own that you can follow. A design skill comes with it.
 
-## 편집기 켜기
+It is still being made and is not on npm. The editor's interface is in Korean for now. Pictures are meant to be recognized as Discord, not to match it to the pixel.
 
-Node.js 22.18 이상이 필요해요.
+## Start the editor
+
+Needs Node.js 22.18 or later.
 
 ```bash
-git clone https://github.com/dangmyeondev/discord-storyboard.git
+git clone https://github.com/mochilabs/discord-storyboard.git
 ```
 
 ```bash
 cd discord-storyboard/app && npm install && npm run dev
 ```
 
-`http://localhost:5190`을 열고 새 프로젝트를 만들면 예시 화면이 들어 있어요. 쓰는 방법과 단축키는 [app/README.md](app/README.md)에 있어요.
+Open `http://localhost:5190` and make a project. It can start with four example screens. Projects are plain folders under `projects/`, so any editor and git work with them too.
 
-편집기 없이 JSON이나 코드로 HTML 파일 하나를 만들 수도 있어요. 아래는 그 방법이에요.
+A screen is one file:
 
-## JSON으로 만들기
+```ts
+// screens/queue.ts
+import { ButtonBuilder, ButtonStyle, ContainerBuilder } from 'discord.js';
+import { screen } from 'discord-storyboard';
+
+export default screen('Queue', new ContainerBuilder()
+  .addTextDisplayComponents((text) => text.setContent('### Queue'))
+  .addActionRowComponents((row) => row.addComponents(
+    new ButtonBuilder().setCustomId('queue:add').setLabel('Add a song').setStyle(ButtonStyle.Primary).to('add'),
+  )));
+```
+
+`.to('add')` says which screen the button opens. It exists only in the editor and is removed on export.
+
+## Use it with Claude
+
+With the editor running, open Claude Code in this folder and allow the `storyboard` server from `.mcp.json`. [docs/mcp-guide.md](docs/mcp-guide.md) tells agents how to work with it.
+
+## From JSON or code, without the editor
+
+The library turns Components V2 JSON and the links between screens into one HTML file, and lists what is broken. It has no runtime dependencies.
 
 ```bash
-npm install
-npm run build
+npm install && npm run build
+```
+
+```bash
 node dist/cli.js examples/queue.json -o out/queue.html
 ```
-
-`flows`가 없으면 화면 미리보기만 나오고, 있으면 흐름도가 나와요. 문제가 있으면 터미널과 HTML 위쪽에 보여 주고, 오류가 있으면 종료 코드가 1이에요.
-
-```jsonc
-{
-  "title": "페이지 제목",
-  "options": {
-    "lang": "ko",                         // 기본은 "en"
-    "timeZone": "Asia/Seoul",             // 기본은 "UTC"
-    "names": { "users": { "123": "민지" }, "roles": {}, "channels": {} },
-    "emoji": { "repeat": "./repeat.png" }, // 이름이나 ID. 없으면 디스코드 주소에서 불러와요
-    "media": { "cover.jpg": "./cover.jpg" }, // attachment://cover.jpg
-    "app": { "name": "내 봇", "avatar": "./avatar.png" }
-  },
-  "screens": {
-    "queue": { "title": "대기열", "message": [ /* 컴포넌트 */ ], "ephemeral": true },
-    "move":  { "title": "곡 옮기기", "modal": { "title": "곡 옮기기", "components": [] } }
-  },
-  "flows": [{
-    "title": "대기열 정리하기",
-    "start": "/대기열",
-    "links": [
-      { "from": "/대기열", "to": "queue", "main": true },
-      { "from": "queue", "press": "queue:move", "option": "number", "to": "move" },
-      { "from": "move", "submit": true, "to": "queue" },
-      { "from": "queue", "when": "담긴 곡이 없음", "to": "empty" }
-    ]
-  }]
-}
-```
-
-- `press`는 `custom_id`예요. 뒤에 번호가 붙는 ID는 `{ "pattern": "^queue:pick:" }`로 적어요.
-- `from`이 `/`로 시작하거나 흐름의 `start`면 화면이 아니라 명령으로 봐요.
-- `main: true`인 연결이 가장 흔한 길이에요. 파란 선과 번호가 붙어요.
-- 여러 흐름에 나오는 화면은 한 흐름에만 그려요. 화면의 `home`으로 어느 흐름인지 정할 수 있어요.
-
-## 코드에서 쓰기
 
 ```ts
 import { storyboard } from 'discord-storyboard';
 
 const board = storyboard({
-  lang: 'ko',
-  screens: { queue: { title: '대기열', message: queueView(sample) } }, // discord.js 빌더나 JSON
+  screens: { queue: { title: 'Queue', message: queueView(sample) } }, // discord.js builders or JSON
   flows: [{ links: [{ from: '/queue', to: 'queue' }] }],
 });
-
 board.check(); // [{ level: 'error', rule: 'unknown-id', screen: 'queue', message: '...' }]
-board.html();  // 파일 하나로 열리는 HTML
+board.html();
 ```
 
-`press`에는 정규식과 함수도 넣을 수 있어요.
+The JSON format and every rule are described in the [Korean README](README.ko.md).
 
-## 검사하는 것
+## Safety
 
-| 규칙 | 내용 | 수준 |
-|---|---|---|
-| `unknown-screen` | 없는 화면으로 가는 연결 | 오류 |
-| `unknown-id`, `unknown-option`, `no-submit` | 화면에 없는 `custom_id`, 선택지, 제출 | 오류 |
-| `duplicate-id` | 겹치는 `custom_id` | 오류 |
-| `button` | 스타일이 빠졌거나 글자와 이모지가 모두 없는 버튼 | 오류 |
-| `placement` | 둘 수 없는 자리의 부품(줄 밖의 버튼, 컨테이너 안의 컨테이너 등), 빠진 `accessory`와 `component` | 오류 |
-| `components`, `row`, `count`, `text-length`, `length` | 부품 40개, 한 줄 버튼 5개, 선택지 25개, 글자 4,000자, 라벨과 ID 길이 | 오류 |
-| `value` | 최소와 최대 개수, 링크와 그림 주소의 형식, 겹치는 선택지 값, 입력창 안의 비활성 부품 | 오류 |
-| `invalid-screen`, `unknown-type` | 그릴 수 없는 화면이나 부품 | 오류 |
-| `unlinked` | 연결이 없는 버튼과 메뉴 | 경고 |
-| `unreachable` | 갈 수 없는 화면 | 경고 |
-| `crowded` | 한 흐름에 화면이 20개를 넘음 | 경고 |
+The editor answers only the computer it runs on. `STORYBOARD_OPEN=1` opens it to every address, for a tunnel: then **anyone with the address can read and change your projects.**
 
-한 부품에 관한 문제에는 `component`와 `field`가 붙어서, 어느 부품의 무엇인지 알 수 있어요. `measure()`는 부품과 글자를 얼마나 썼는지 세어 줘요.
+Code of the screens, which may come from someone else's project file, runs in a worker without network access in the browser, and inside a separate WebAssembly engine without files or network on the server. To report a hole in this, see [SECURITY.md](SECURITY.md).
 
-## 개발
+## Development
 
 ```bash
 npm test
 ```
 
-`npm run examples`는 모든 부품 견본(`examples/preview.json`)을 `out/preview.html`로 만들어요.
+```bash
+cd app && npm test && npm run test:browser
+```
 
-## 라이선스
+The browser tests drive an installed Chrome.
+
+discord-storyboard is not made by or affiliated with Discord.
+
+## License
 
 [MIT](LICENSE)
