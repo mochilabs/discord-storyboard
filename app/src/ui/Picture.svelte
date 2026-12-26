@@ -173,10 +173,21 @@
   $effect(() => {
     void html;
     const agent = app.agents.find((a) => a.name === app.following);
+    const { view, zoom } = untrack(() => ({ view: app.view, zoom: app.zoom }));
     const place = agent && app.placeOf(agent);
     if (!ready || !place) return;
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    requestAnimationFrame(() => seek(place)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: calm ? 'auto' : 'smooth' }));
+    // Too small to see what is being done.
+    if (view === 'flow' && zoom < 0.5) zoomTo(0.75);
+    requestAnimationFrame(() => {
+      const el = seek(place);
+      if (!el) return;
+      // To the middle once it nears an edge or the toolbar, and still otherwise: the picture must not move with every part.
+      const r = el.getBoundingClientRect();
+      const [w, h] = [frame.clientWidth, frame.clientHeight];
+      const seen = r.top >= 50 && r.left >= 20 && (r.bottom <= h - 170 || r.height > h - 220) && (r.right <= w - 20 || r.width > w - 40);
+      if (!seen) el.scrollIntoView({ block: r.height > h - 220 ? 'start' : 'center', inline: r.width > w - 40 ? 'start' : 'center', behavior: calm ? 'auto' : 'smooth' });
+    });
   });
 
   // ---- the canvas: moved with the hand, sized with the wheel --------------------------------
@@ -460,7 +471,7 @@
     doc.documentElement.addEventListener('pointerleave', () => name((over = undefined), 'hovered'));
     let pan: { x: number; y: number; moved: boolean } | undefined;
     // Taking the picture in hand is the end of going along with someone else.
-    for (const type of ['pointerdown', 'wheel']) doc.addEventListener(type, () => (app.following = undefined), { capture: true, passive: true });
+    for (const type of ['pointerdown', 'wheel']) doc.addEventListener(type, () => app.touch(), { capture: true, passive: true });
     doc.addEventListener('pointerdown', (e) => {
       const on = e.target as Element;
       if (e.button === 0 && on.closest('.port') && portFor) {
@@ -656,7 +667,7 @@
         <button class="icon-btn" title="한눈에 맞추기" aria-label="한눈에 맞추기" onclick={fit}><Icon name="fit" /></button>
       </div>
     {/if}
-    {#each app.agents as a (a.name)}
+    {#each app.crewOpen ? [] : app.agents as a (a.name)}
       <button class="btn agent" aria-pressed={app.following === a.name} title={app.following === a.name ? '그만 따라가기' : `${a.name} 따라가기`} style:--agent={COLORS[a.color]} onclick={() => app.follow(a.name)}><i></i><span class="cut">{a.name}</span>{#if a.busy}<small>{DOING[a.act]}</small>{/if}</button>
     {/each}
     <span class={['hint', { warned }]} role="status">{hint}</span>
@@ -669,7 +680,7 @@
     </div>
     {#if app.errors[fileOf(app.current)] && !app.screens[app.current]}<p class="never">{app.errors[fileOf(app.current)]!.message}</p>{/if}
   {/if}
-  <iframe title="화면 그림. {nameOf(2)}이나 글을 누르면 속성을 고칠 수 있어요." {@attach once} onpointerenter={() => (hover = true)} onpointerleave={() => ((hover = false), (hand = false))}></iframe>
+  <iframe class={{ along: app.following }} style:--agent={COLORS[app.agents.find((a) => a.name === app.following)?.color ?? 0]} title="화면 그림. {nameOf(2)}이나 글을 누르면 속성을 고칠 수 있어요." {@attach once} onpointerenter={() => (hover = true)} onpointerleave={() => ((hover = false), (hand = false))}></iframe>
   <div class="tools"><Toolbar onmove={newPart} oncancel={stopPointing} /></div>
   {#if app.view === 'screen' && app.current}
     <div class="ways">
@@ -797,6 +808,10 @@
     min-height: 0;
     width: 100%;
     border: 0;
+  }
+  /* A frame in the agent's color says whose eyes these are. */
+  iframe.along {
+    border: 2px solid var(--agent);
   }
   .tools {
     position: relative;

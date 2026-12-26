@@ -791,3 +791,37 @@ test('a project is saved as one .dstory file, and opens as another project', asy
   assert.deepEqual(readFileSync(path.join(home, `${project} 2`, 'emojis/heart.png')), PNG);
   assert.equal(readFileSync(path.join(home, `${project} 2`, 'screens/queue.ts'), 'utf8'), read('screens/queue.ts'));
 });
+
+test('the panel tells what every agent does and did, and whoever only watches is taken along', async () => {
+  const card = (name: string) => page.locator('section[aria-label="에이전트"] article', { hasText: name });
+  await tool('read_file', { file: 'screens/queue.ts', agent: '디자이너' });
+  // Nobody has touched this window.
+  await until('taken along', () => state("app.following === '디자이너'"));
+  await page.getByRole('button', { name: '에이전트', exact: true }).click();
+  assert.equal(await state('app.following ?? null'), null);
+  assert.match(await card('디자이너').locator('.now').innerText(), /queue[^]*읽는 중/);
+
+  const making = tool('add_screen', { id: 'copy', code: read('screens/queue.ts').replaceAll('queue:', 'copy:'), agent: '작가' });
+  await until('step by step', async () => /copy[^]*화면 만드는 중[^]*2\/4/.test(await card('작가').innerText()));
+  await card('작가').getByRole('button', { name: '따라가기' }).click();
+  await until('along', () => state("app.active === 'screens/copy.ts'"));
+  await making;
+  assert.equal(await card('작가').getByRole('button', { name: '따라가는 중' }).count(), 1);
+  assert.equal(await page.locator('iframe.along').count(), 1);
+  for (const [from, to] of [['곡 추가', '노래 추가'], ['노래 추가', '넣기']]) await tool('edit_file', { file: 'screens/copy.ts', old_text: from, new_text: to, agent: '작가' });
+  await tool('read_file', { file: 'screens/add.ts', agent: '작가' });
+  await until('what came before', async () => (await card('작가').locator('li .did').allInnerTexts()).join() === '고침 2번,화면 만듦');
+  // What was done is a way there.
+  await card('디자이너').locator('.now').click();
+  assert.equal(await state('app.active'), 'screens/queue.ts');
+  assert.equal(await state('app.following ?? null'), null);
+
+  // It is all there again in a window that opens later, with nobody busy who is not.
+  await page.waitForTimeout(3700);
+  await page.reload();
+  await settled();
+  assert.deepEqual(await page.locator('.who b').allInnerTexts(), ['디자이너', '작가']);
+  assert.match(await page.locator('section[aria-label="에이전트"] header').innerText(), /모두 쉬는 중/);
+  assert.match(await card('디자이너').locator('.now').innerText(), /읽음[^]*방금/);
+  clean();
+});

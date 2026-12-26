@@ -10,6 +10,7 @@ export class Hub {
   private last?: WebSocket;
   private readonly waiting = new Set<() => void>();
   private count = 0;
+  private readonly moves: Array<AgentMove & { at: number }> = [];
 
   constructor(store: Store) {
     this.store = store;
@@ -32,6 +33,7 @@ export class Hub {
     this.sockets.set(socket, { name });
     this.last ??= socket;
     this.send(socket, { type: 'state', ...this.store.state });
+    if (this.moves.length) this.send(socket, { type: 'history', moves: this.moves.map(({ at, ...move }) => ({ ...move, ago: Date.now() - at })) });
     socket.on('close', () => {
       this.sockets.delete(socket);
       if (this.last === socket) this.last = [...this.sockets.keys()].at(-1);
@@ -72,6 +74,8 @@ export class Hub {
   /** Shows the editors where an agent is. Before a change it takes as long as the cursor needs to get there. */
   async agent(move: AgentMove, wait = false): Promise<void> {
     this.tell({ type: 'agent', ...move });
+    this.moves.push({ ...move, at: Date.now() });
+    if (this.moves.length > 300) this.moves.shift();
     if (wait && this.sockets.size) await new Promise((r) => setTimeout(r, TRAVEL));
   }
 

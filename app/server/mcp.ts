@@ -5,9 +5,10 @@ import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { fileOf } from '../src/engine/names.ts';
-import { difference, type Op } from '../src/engine/project.ts';
+import { difference, merge, type Op } from '../src/engine/project.ts';
 import type { AgentMove } from '../src/engine/protocol.ts';
 import { Refusal } from '../src/engine/source.ts';
+import { stages } from '../src/engine/stages.ts';
 import { newMessage, newModal } from '../src/engine/starter.ts';
 import type { Hub } from './hub.ts';
 import type { Projects } from './projects.ts';
@@ -20,17 +21,27 @@ A screen: export default screen('Title', builder or [builders], { ephemeral?: tr
 .to('screenId', 'when?') on a button, menu, option or modal says where it leads. command('/name', 'screenId', 'when?') in flow.ts is an entry point.
 emoji('name') from 'discord-storyboard' writes an uploaded custom emoji.
 Screens may import only 'discord.js', 'discord-storyboard' and '../shared'.
-Every change shows up in the user's editor at once and is saved to disk. Changes answer with the problems the editor found after running the code.
+Every change shows up in the user's editor as you make it and is saved to disk. New components appear there one after another, with your cursor on each. Changes answer with the problems the editor found after running the code.
 The user sees a cursor with your name move to what you read and change. When several agents work at once, each passes its own agent name.`;
 
+const EMPTY = 'The code is empty, so nothing was changed. If it came from a file, check that the file was written.';
 const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
 
-async function outcome(hub: Hub, said: string) {
+/** What the change did to the project. `file` is the one it was about: others may be in the middle of theirs. */
+async function outcome(hub: Hub, said: string, file?: string) {
   const seen = await hub.report();
   if (!seen) return text(`${said}\nNo editor is open, so the code has not been run. Ask the user to open the editor to see problems.`);
   if (!seen.current) return text(`${said}\nThe editor has not finished running this version yet. Call get_project to check again.`);
-  const { problems } = seen.report;
-  return text(problems.length ? `${said}\nProblems now:\n${problems.map((p) => `- ${p.level} ${p.file}${p.line ? `:${p.line}` : ''} ${p.message}`).join('\n')}` : `${said}\nNo problems.`);
+  // While screens are being made, most of what is wrong is that others are not there yet. One line says so.
+  const missing = [...new Set(seen.report.problems.flatMap((p) => p.missing ?? []))];
+  const all = seen.report.problems.filter((p) => !p.missing);
+  // A change to what every screen uses can break any of them.
+  const mine = (p: { file: string }) => !file?.startsWith('screens/') || p.file === file;
+  const problems = all.filter(mine);
+  const others = [...new Set(all.filter((p) => !mine(p)).map((p) => p.file))];
+  if (others.length) said += `\nOther files have problems of their own: ${others.join(', ')}. get_project lists them.`;
+  if (missing.length) said += `\nLinked to, but not made yet: ${missing.join(', ')}`;
+  return text(problems.length ? `${said}\nProblems now:\n${problems.map((p) => `- ${p.level} ${p.file}${p.line ? `:${p.line}` : ''} ${p.message}`).join('\n')}` : `${said}\nNo ${missing.length ? 'other ' : ''}problems${others.length ? ` in ${file}` : ''}.`);
 }
 
 function build(projects: Projects): McpServer {
@@ -50,13 +61,37 @@ function build(projects: Projects): McpServer {
     const hub = projects.hub(args.project);
     return hub ? run(hub, args) : fail(`No project ${args.project}. Projects: ${projects.names.join(', ') || 'none'}`);
   };
+  /**
+   * Puts the rest of a file's new components in place one by one, with the cursor on each, so that people see a
+   * screen being made rather than there all at once. What they type meanwhile is kept.
+   */
+  const grow = async (hub: Hub, name: string, act: AgentMove['act'], file: string, steps: string[]): Promise<void> => {
+    const { store } = hub;
+    const last = steps.at(-1)!;
+    // A large screen does not take longer than a dozen seconds.
+    const pace = Math.max(250, Math.min(800, 12_000 / steps.length));
+    for (let i = 1; i < steps.length; i++) {
+      if (hub.editors) await new Promise((r) => setTimeout(r, pace));
+      const now = Object.hasOwn(store.project.files, file) ? store.project.files[file]! : undefined;
+      if (now === undefined) throw new Refusal(`${file} was deleted while it was being written.`);
+      const mine = now === steps[i - 1];
+      const next = mine ? steps[i]! : merge(steps[i - 1]!, now, last);
+      if (next === undefined) throw new Refusal(`The user changed the same lines of ${file} while it was being written, so it is only partly done. Read it again and add what is missing.`);
+      const { start, text: put } = difference(now, next);
+      store.change({ type: 'write', file, text: next }, `mcp:${name}`);
+      void hub.agent({ name, act, file, start, end: start + put.length, done: true, step: [mine ? i : steps.length - 1, steps.length - 1] });
+      if (!mine) return;
+    }
+  };
   const change = async (hub: Hub, who: string | undefined, op: Op, at: Omit<AgentMove, 'name' | 'done'>, after: string | undefined, said: (r: { links?: number; unsure?: number }) => string) => {
     const name = named(who);
     try {
       await hub.agent({ name, ...at }, true);
-      const done = hub.store.change(op, `mcp:${name}`);
+      const steps = op.type === 'add' ? stages('', op.text) : [];
+      const done = hub.store.change(op.type === 'add' ? { ...op, text: steps[0]! } : op, `mcp:${name}`);
       void hub.agent({ name, act: at.act, ...(after ? { file: after } : {}), done: true });
-      return await outcome(hub, said(done));
+      if (after) await grow(hub, name, at.act, after, steps);
+      return await outcome(hub, said(done), after);
     } catch (error) {
       return refused(error);
     }
@@ -77,15 +112,18 @@ function build(projects: Projects): McpServer {
     };
     const first = plan();
     if ('why' in first) return fail(first.why);
+    if (file.startsWith('screens/') && !first.text.trim()) return fail(EMPTY);
     const { start, end } = difference(first.old, first.text);
     await hub.agent({ name, act: 'write', file, start, end }, true);
     const then = plan();
     if ('why' in then) return fail(then.why);
     try {
-      const put = difference(then.old, then.text);
-      store.change({ type: 'write', file, text: then.text }, `mcp:${name}`);
+      const steps = file.startsWith('screens/') ? stages(then.old, then.text) : [then.text];
+      const put = difference(then.old, steps[0]!);
+      store.change({ type: 'write', file, text: steps[0]! }, `mcp:${name}`);
       void hub.agent({ name, act: 'write', file, start: put.start, end: put.start + put.text.length, done: true });
-      return await outcome(hub, said);
+      await grow(hub, name, 'write', file, steps);
+      return await outcome(hub, said, file);
     } catch (error) {
       return refused(error);
     }
@@ -185,10 +223,11 @@ function build(projects: Projects): McpServer {
   server.registerTool(
     'add_screen',
     {
-      description: 'Adds a screen. Without code it starts from a template that works.',
+      description: 'Adds one screen. Its components appear one after another in front of the user. Make one, look at it and put it right before you add the next. Without code it starts from a template that works.',
       inputSchema: z.object({ project, id, title: z.string().optional(), kind: z.enum(['message', 'modal']).default('message'), code: z.string().optional(), after: z.string().optional().describe('Put it below this screen'), agent }),
     },
     within(async (hub, { id: name, title = name, kind, code, after, agent: who }) => {
+      if (code !== undefined && !code.trim()) return fail(EMPTY);
       const quoted = title.replace(/[\\']/g, '\\$&').replace(/\s*\n\s*/g, ' ');
       const body = code ?? (kind === 'modal' ? newModal(quoted, name) : newMessage(quoted));
       return change(hub, who, { type: 'add', id: name, text: body, ...(after ? { after } : {}) }, { act: 'add', ...(after ? { file: fileOf(after) } : {}) }, fileOf(name), () => `Added ${fileOf(name)}.`);

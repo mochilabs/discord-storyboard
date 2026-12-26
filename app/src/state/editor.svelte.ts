@@ -37,6 +37,21 @@ export interface Agent extends AgentMove {
   /** Goes up with every change it makes. */
   hits: number;
 }
+/** One thing an agent did. Several of the same in a row are one, done several times. */
+export interface Deed {
+  key: number;
+  act: AgentMove['act'];
+  file?: string;
+  at: number;
+  times: number;
+  step?: [number, number];
+}
+/** An agent and everything it did, the last first. It stays here after its cursor has gone. */
+export interface Member {
+  name: string;
+  color: number;
+  deeds: Deed[];
+}
 /** A component of the picture by its unit, or a new one from the toolbar. */
 export type What = string | { add: Kind };
 interface Drawn extends ScreenResult {
@@ -50,6 +65,8 @@ interface Group {
   undo: () => void;
 }
 
+/** Done the moment they are told of. The others are told of twice: on the way, and once done. */
+const AT_ONCE = new Set<AgentMove['act']>(['look', 'read', 'show', 'emoji', 'export']);
 const UI = `storyboard:ui:${PROJECT}`;
 const LAST_GOOD = `storyboard:drawn:${PROJECT}`;
 const EMPTY: Project = { order: [], files: {}, trash: [], emojis: {} };
@@ -91,8 +108,13 @@ class Editor {
   sizes = $state({ list: 232, picture: 0.5 });
   notice = $state.raw<Notice | undefined>();
   agents = $state.raw<Agent[]>([]);
+  crew = $state.raw<Member[]>([]);
+  crewOpen = $state(false);
+  private deeds = 0;
   /** The agent whose work the picture and the code go along with. */
   following = $state<string | undefined>();
+  /** When the person here last did something. */
+  private touched = 0;
   jumping = $state(false);
   problemsOpen = $state(false);
   simulating = $state(false);
@@ -160,16 +182,17 @@ class Editor {
     this.view = ui.view === 'screen' ? 'screen' : 'flow';
     this.zoom = typeof ui.zoom === 'number' ? ui.zoom : 0.75;
     this.listOpen = ui.listOpen !== false;
+    this.crewOpen = ui.crewOpen === true;
     this.showCode = ui.showCode !== false;
     this.showPicture = ui.showPicture !== false || !this.showCode;
     if (ui.sizes) this.sizes = { ...this.sizes, ...ui.sizes };
     this.screens = saved(LAST_GOOD);
     $effect.root(() => {
       $effect(() => {
-        const { tabs, active, current, view, zoom, listOpen, showCode, showPicture } = this;
+        const { tabs, active, current, view, zoom, listOpen, showCode, showPicture, crewOpen } = this;
         const sizes = $state.snapshot(this.sizes);
         try {
-          localStorage.setItem(UI, JSON.stringify({ tabs, active, current, view, zoom, listOpen, showCode, showPicture, sizes }));
+          localStorage.setItem(UI, JSON.stringify({ tabs, active, current, view, zoom, listOpen, showCode, showPicture, crewOpen, sizes }));
         } catch {
           // Only comfort is lost: the project itself is on the server.
         }
@@ -239,28 +262,57 @@ class Editor {
         break;
       case 'agent':
         this.agentMoved(message);
+        break;
+      case 'history':
+        // Told again after the connection was lost, and known already.
+        if (!this.crew.length) for (const { ago, ...move } of message.moves) ago < 60_000 ? this.agentMoved(move, Date.now() - ago) : this.note(move, Date.now() - ago);
     }
   }
 
   // ---- agents ---------------------------------------------------------------------
 
-  private agentMoved({ name, act, file, start, end, done }: AgentMove): void {
+  /** Writes down what an agent does, and returns its color. */
+  private note({ name, act, file, done, step }: AgentMove, at: number): number {
+    const old = this.crew.find((c) => c.name === name);
+    const free = [0, 1, 2, 3, 4, 5].find((c) => !this.crew.some((o) => o.color === c));
+    const member = old ?? { name, color: free ?? this.crew.length % 6, deeds: [] };
+    const [last, ...before] = member.deeds;
+    const atOnce = AT_ONCE.has(act);
+    // Going there and having done it are one thing, and so are the parts of one screen and changes to one file in a row.
+    const same = last?.act === act && (done && act !== 'write' ? true : (atOnce || act === 'write') && last.file === file);
+    const base: Deed = same ? last : { key: ++this.deeds, act, at, times: 0 };
+    // On the way to a new screen the file is only where it will be put.
+    const known = act === 'add' && !done ? undefined : file;
+    const deed: Deed = { ...base, at, times: base.times + (atOnce || (done && !step) ? 1 : 0), ...(known ? { file: known } : {}), ...(step ? { step } : {}) };
+    const now: Member = { ...member, deeds: [deed, ...(same || !last ? before : member.deeds)].slice(0, 100) };
+    this.crew = old ? this.crew.map((c) => (c === old ? now : c)) : [...this.crew, now];
+    return member.color;
+  }
+  private agentMoved({ name, act, file, start, end, done, step }: AgentMove, at = Date.now()): void {
+    const color = this.note({ name, act, done, step, ...(file ? { file } : {}) }, at);
+    const ago = Date.now() - at;
     const old = this.agents.find((a) => a.name === name);
     const others = this.agents.filter((a) => a !== old);
-    const free = [0, 1, 2, 3, 4, 5].find((c) => !others.some((a) => a.color === c));
-    const now: Agent = { name, act, ...(file ? { file } : {}), ...(start !== undefined && end !== undefined ? { start, end } : {}), color: old?.color ?? free ?? others.length % 6, busy: true, hits: (old?.hits ?? 0) + (done ? 1 : 0) };
+    const now: Agent = { name, act, ...(file ? { file } : {}), ...(start !== undefined && end !== undefined ? { start, end } : {}), color, busy: ago < 3500, hits: (old?.hits ?? 0) + (done ? 1 : 0) };
     // Where it already was, so that a new move does not change its place in the row of names.
     this.agents = old ? this.agents.map((a) => (a === old ? now : a)) : [...others.slice(-7), now];
     for (const timer of this.agentTimers.get(name) ?? []) clearTimeout(timer);
     this.agentTimers.set(name, [
-      window.setTimeout(() => (this.agents = this.agents.map((a) => (a.name === name ? { ...a, busy: false } : a))), 3500),
+      window.setTimeout(() => (this.agents = this.agents.map((a) => (a.name === name ? { ...a, busy: false } : a))), Math.max(0, 3500 - ago)),
       window.setTimeout(() => {
         this.agents = this.agents.filter((a) => a.name !== name);
         this.agentTimers.delete(name);
         if (this.following === name) this.following = undefined;
-      }, 60_000),
+      }, 60_000 - ago),
     ]);
+    // Someone who only watches is taken along. Whoever is at work here, or looks at one screen, is left where they are.
+    if (!old && this.view === 'flow' && !this.following && (!this.touched || performance.now() - this.touched > 10_000)) this.following = name;
     if (this.following === name) this.goAlong();
+  }
+  /** Anything done by hand is the end of going along with someone else. */
+  touch(): void {
+    this.touched = performance.now();
+    this.following = undefined;
   }
   follow(name: string): void {
     this.following = this.following === name ? undefined : name;
@@ -319,7 +371,7 @@ class Editor {
       void this.runAll();
     } else for (const id of come) void this.run(fileOf(id));
     const agent = agentIn(by);
-    if (agent && (come.length || gone.length) && !renamed) this.say({ text: come.length ? `${agent}: ${come.join(', ')} 화면을 만들었어요.` : `${agent}: ${gone.join(', ')} 화면을 지웠어요.` });
+    if (agent && (gone.length || (come.length && !this.showPicture)) && !renamed) this.say({ text: come.length ? `${agent}: ${come.join(', ')} 화면을 만들었어요.` : `${agent}: ${gone.join(', ')} 화면을 지웠어요.` });
   }
 
   /** Text from elsewhere. What was typed here and is not there yet is kept, side by side when it can be. */
@@ -386,7 +438,7 @@ class Editor {
     const report: Report = {
       versions: Object.fromEntries([...this.bases].filter(([file]) => file in this.project.files).map(([file, { version }]) => [file, version])),
       screens: Object.fromEntries(Object.entries(this.screens).map(([id, s]) => [id, { title: s.title, modal: s.modal, links: s.links, stopped: Boolean(this.errors[fileOf(id)]) }])),
-      problems: this.rows.map(({ level, file, message, line }) => ({ level, file, message, ...(line ? { line } : {}) })),
+      problems: this.rows.map(({ level, file, message, line, missing }) => ({ level, file, message, ...(line ? { line } : {}), ...(missing ? { missing } : {}) })),
       ...(this.current ? { current: this.current } : {}),
     };
     const unit = this.selected ? this.world.units.get(this.selected) : undefined;
@@ -439,7 +491,7 @@ class Editor {
     if (!this.own) this.followAnchor(file, before);
     if (this.models.get(file)!.getValue() !== this.bases.get(file)?.text) this.unsaved = new Set([...this.unsaved, file]);
     if (!this.quiet) {
-      this.following = undefined;
+      this.touch();
       this.edited.set(file, performance.now());
       this.keep(file);
       this.soon();

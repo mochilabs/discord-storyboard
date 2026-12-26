@@ -9,6 +9,7 @@ import { WebSocket } from 'ws';
 import { Projects } from '../server/projects.ts';
 import { Store } from '../server/store.ts';
 import { exportProject } from '../src/engine/project.ts';
+import { starter } from '../src/engine/starter.ts';
 import type { FromEditor, FromServer } from '../src/engine/protocol.ts';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)]);
@@ -166,6 +167,61 @@ test('editors see which agent is where, before and after its change', { timeout:
   store.change({ type: 'write', file, text: old }, 'test');
   assert.ok((await late).isError);
   assert.equal(store.project.files[file], old);
+});
+
+test('an agent hears about its own file first, and empty code is refused', { timeout: 10000 }, async () => {
+  const e = await editor();
+  for (const [name, args] of [['add_screen', { id: 'nothing', code: ' \n' }], ['write_file', { file: 'screens/queue.ts', text: '', version: store.versions['screens/queue.ts'] }]] as const) {
+    const res = await tool(name, args);
+    assert.ok(res.isError);
+    assert.match(res.text, /The code is empty/);
+  }
+  assert.ok(!store.project.order.includes('nothing') && store.project.files['screens/queue.ts']);
+
+  const file = 'screens/queue.ts';
+  const now = store.project.files[file]!;
+  const edited = tool('edit_file', { file, old_text: '곡 추가', new_text: '넣기' });
+  await e.next('write');
+  const problem = (at: string, message: string, missing?: string) => ({ level: 'error' as const, file: at, message, ...(missing ? { missing } : {}) });
+  e.send({ type: 'report', report: { versions: { ...store.versions }, screens: {}, problems: [problem(file, 'mine'), problem('screens/add.ts', 'theirs'), problem(file, 'x', 'later')] } });
+  const { text } = await edited;
+  assert.match(text, /error screens\/queue\.ts mine/);
+  assert.match(text, /not made yet: later/);
+  assert.match(text, /problems of their own: screens\/add\.ts/);
+  assert.doesNotMatch(text, /theirs/);
+  store.change({ type: 'write', file, text: now }, 'test');
+});
+
+test('a new screen arrives component by component, and what is typed meanwhile stays', { timeout: 15000 }, async () => {
+  const e = await editor();
+  const code = starter().files['screens/queue.ts']!;
+  const settle = () => e.send({ type: 'report', report: { versions: { ...store.versions }, screens: {}, problems: [] } });
+  const added = tool('add_screen', { id: 'steps', code });
+  const came = await e.next('state');
+  assert.ok(!came.project.files['screens/steps.ts']!.includes('addTextDisplayComponents'));
+  const texts: string[] = [];
+  for (let i = 0; i < 4; i++) texts.push((await e.next('write')).text);
+  assert.ok(texts.every((t, i) => !i || t.length > texts[i - 1]!.length));
+  assert.equal(texts.at(-1), code);
+  settle();
+  assert.match((await added).text, /Added screens\/steps\.ts/);
+
+  // A window that comes later is told what was done, and how long ago.
+  const late = await editor();
+  const { moves } = await late.next('history');
+  const last = moves.at(-1)!;
+  assert.deepEqual([last.name, last.act, last.file, last.step, last.done], ['Claude', 'add', 'screens/steps.ts', [4, 4], true]);
+  assert.ok(last.ago >= 0 && last.ago < 5000 && moves[0]!.ago >= last.ago);
+
+  const typed = tool('add_screen', { id: 'typed', code });
+  await e.next('write');
+  store.change({ type: 'write', file: 'screens/typed.ts', text: `// mine\n${store.project.files['screens/typed.ts']}` }, 'test');
+  settle();
+  while (!store.project.files['screens/typed.ts']!.includes('queue:clear')) await new Promise((r) => setTimeout(r, 50));
+  settle();
+  await typed;
+  assert.equal(store.project.files['screens/typed.ts'], `// mine\n${code}`);
+  for (const id of ['steps', 'typed']) store.change({ type: 'delete', id }, 'test');
 });
 
 test('files changed by another program are followed, new ones included', { timeout: 5000 }, async () => {

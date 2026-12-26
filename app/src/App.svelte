@@ -3,10 +3,12 @@
   import { app } from './state/editor.svelte.ts';
   import { ACCEPT, PROJECT, projects, receive } from './state/where.ts';
   import Code from './ui/Code.svelte';
+  import Crew from './ui/Crew.svelte';
   import Icon from './ui/Icon.svelte';
   import Inspector from './ui/Inspector.svelte';
   import Jump from './ui/Jump.svelte';
   import { shortcuts } from './ui/keys.ts';
+  import { COLORS } from './ui/agents.ts';
   import Menu, { openMenu, under } from './ui/Menu.svelte';
   import Picture from './ui/Picture.svelte';
   import Problems from './ui/Problems.svelte';
@@ -93,7 +95,7 @@
     e.preventDefault();
     read(e.dataTransfer.files[0]);
   }}
-  onpointerdowncapture={(e) => (e.target as Element).closest?.('.agent') || (app.following = undefined)}
+  onpointerdowncapture={(e) => (e.target as Element).closest?.('.agent') || app.touch()}
   onbeforeunload={(e) => app.unsaved.size && !app.connected && e.preventDefault()}
 />
 
@@ -113,6 +115,7 @@
         <button class="btn" aria-pressed={app.pane === 'picture'} onclick={() => (app.pane = 'picture')}>디자인</button>
       </div>
     {/if}
+    <button class="btn crew" aria-pressed={app.crewOpen} aria-label="에이전트" title="에이전트들이 하는 일 보기" onclick={() => (app.crewOpen = !app.crewOpen)}>{#if app.agents.length}<span class="dots">{#each app.agents.slice(0, 4) as a (a.name)}<i style:background={COLORS[a.color]}></i>{/each}</span>{:else}<Icon name="person" />{/if}<span class="word">에이전트</span></button>
     <button class="btn main" aria-haspopup="menu" title=".to() 같은 편집기 전용 코드를 지운 discord.js 코드예요." onclick={(e) => openMenu(under(e.currentTarget), exports())}>봇 코드 내보내기</button>
     <span class={['saved', { bad: app.loaded && !app.connected }]} role="status">{!app.loaded ? '여는 중' : !app.connected ? '서버와 끊겼어요. 고친 코드는 이 창에 있어요.' : app.unsaved.size ? '저장하는 중' : '저장됨'}</span>
     <input type="file" hidden accept={ACCEPT} bind:this={importer} onchange={() => (read(importer.files?.[0]), (importer.value = ''))} />
@@ -135,6 +138,7 @@
         </div>
       </div>
     </div>
+    {#if app.crewOpen}<div class="side-crew"><Crew /></div>{/if}
   </main>
   <Problems />
 </div>
@@ -286,6 +290,30 @@
     display: flex;
     gap: 2px;
   }
+  .side-crew {
+    flex: none;
+  }
+  .narrow .side-crew {
+    position: absolute;
+    z-index: 28;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    box-shadow: var(--shadow);
+  }
+  .dots {
+    display: flex;
+    gap: 3px;
+  }
+  .dots i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+  .narrow .word {
+    display: none;
+  }
+  .crew[aria-pressed='true'],
   .panes [aria-pressed='true'] {
     background: var(--accent-soft);
     border-color: var(--accent);

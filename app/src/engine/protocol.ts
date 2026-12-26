@@ -12,6 +12,8 @@ export interface ProblemRow {
   file: string;
   message: string;
   line?: number;
+  /** The screen it leads to, which nobody has made yet. */
+  missing?: string;
 }
 export interface Report {
   /** The version of each file these results are for. */
@@ -32,6 +34,8 @@ export interface AgentMove {
   start?: number;
   end?: number;
   done?: boolean;
+  /** Which of how many components of a screen it has put in place. */
+  step?: [number, number];
 }
 /** How long a cursor is on its way, in ms. A change waits for it, so that it is seen to happen where the cursor is. */
 export const TRAVEL = 450;
@@ -62,4 +66,6 @@ export type FromServer =
   | { type: 'show'; screen: string }
   /** The project has another name now, or without one, it is gone. */
   | { type: 'moved'; to?: string }
-  | ({ type: 'agent' } & AgentMove);
+  | ({ type: 'agent' } & AgentMove)
+  /** What agents did before this window came, the oldest first. `ago` is in ms, since two clocks need not agree. */
+  | { type: 'history'; moves: Array<AgentMove & { ago: number }> };

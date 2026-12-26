@@ -16,8 +16,6 @@ export interface Input {
   lineOf?: (unit: string) => number | undefined;
 }
 export interface Row extends ProblemRow {
-  /** A screen that could be made to fix this. */
-  missing?: string;
   screen?: string;
   /** The component it is about, as a unit of the code, and the field in Discord's data. */
   at?: string;

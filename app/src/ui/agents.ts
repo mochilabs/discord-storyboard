@@ -19,10 +19,24 @@ export const DOING: Record<AgentMove['act'], string> = {
   emoji: '이모지 올리는 중',
   export: '내보내는 중',
 };
+/** The same, once it is over. */
+export const DID: Record<AgentMove['act'], string> = {
+  look: '프로젝트를 둘러봄',
+  read: '읽음',
+  write: '고침',
+  add: '화면 만듦',
+  rename: '이름 바꿈',
+  delete: '지움',
+  restore: '되살림',
+  order: '순서 바꿈',
+  show: '보여 줌',
+  emoji: '이모지 올림',
+  export: '봇 코드 내보냄',
+};
 
 export const AGENT_STYLE = `
   .agents { position: absolute; left: 0; top: 0; z-index: 30; pointer-events: none; }
-  .node > :is(.dsb, .slash, .broken) { scroll-margin: 60px 40px 190px; }
+  .node > :is(.dsb, .slash, .broken) { scroll-margin: 60px 40px 170px; }
   .agent-box { position: absolute; left: 0; top: 0; border: 2px solid var(--agent); border-radius: 6px; opacity: 0; transition: opacity 200ms ease; }
   .agent-box.on { opacity: 1; }
   .agent-cursor { position: absolute; left: 0; top: 0; opacity: 0; transition: transform ${TRAVEL}ms cubic-bezier(0.77, 0, 0.175, 1), opacity 200ms ease; will-change: transform; }
