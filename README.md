@@ -8,7 +8,7 @@
 - **디스코드 제한을 바로 알려 줘요.** 한 줄 버튼 5개, 라벨 80자, 부품 40개 같은 제한을 넘거나 선이 끊기면 그 자리에 보여 줘요.
 - **눌러 볼 수 있어요.** 시뮬레이터에서 버튼을 누르고 입력창을 내면서 흐름을 따라가요.
 - **봇으로 가져가요.** `discord.js`만 쓰는 코드로 내보내거나, 명령 하나를 연결 정보와 함께 zip으로 받아요.
-- **Claude와 같이 써요.** MCP 도구로 Claude가 고친 화면이 편집기에 바로 보여요.
+- **Claude와 같이 써요.** MCP로 일하는 Claude가 이름 달린 커서로 보여요. 디스코드 화면을 디자인하는 스킬도 들어 있어요.
 
 아직 만드는 중이고 npm에는 없어요. 디스코드와 똑같이 그리는 것이 아니라 알아볼 수 있게 그려요.
 
@@ -24,7 +24,7 @@ git clone https://github.com/dangmyeondev/discord-storyboard.git
 cd discord-storyboard/app && npm install && npm run dev
 ```
 
-`http://localhost:5190`을 열면 예시가 들어 있어요. 쓰는 방법과 단축키는 [app/README.md](app/README.md)에 있어요.
+`http://localhost:5190`을 열고 새 프로젝트를 만들면 예시 화면이 들어 있어요. 쓰는 방법과 단축키는 [app/README.md](app/README.md)에 있어요.
 
 편집기 없이 JSON이나 코드로 HTML 파일 하나를 만들 수도 있어요. 아래는 그 방법이에요.
 

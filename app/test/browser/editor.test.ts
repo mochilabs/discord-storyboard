@@ -6,11 +6,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { chromium, type Browser, type Frame, type Locator, type Page } from 'playwright-core';
-import { exportProject } from '../../src/engine/project.ts';
-import { starter } from '../../src/engine/starter.ts';
 
 const PORT = Number(process.env.TEST_PORT ?? 5390);
-const dir = mkdtempSync(path.join(tmpdir(), 'storyboard-e2e-'));
+const home = mkdtempSync(path.join(tmpdir(), 'storyboard-e2e-'));
+/** Every test has a project of its own. */
+let project = '';
+let dir = '';
+let count = 0;
+const here = (name = project) => `http://localhost:${PORT}/?project=${encodeURIComponent(name)}`;
 const root = path.resolve(import.meta.dirname, '../..');
 let server: ChildProcess;
 let browser: Browser;
@@ -18,7 +21,7 @@ let page: Page;
 const errors: string[] = [];
 
 before(async () => {
-  server = spawn(path.join(root, 'node_modules/.bin/vite'), ['--bypass-lock'], { cwd: root, env: { ...process.env, PORT: String(PORT), STORYBOARD_DIR: dir, STORYBOARD_OPEN: '0', STORYBOARD_CACHE: path.join(root, 'node_modules/.vite-test') }, stdio: 'ignore', detached: true });
+  server = spawn(path.join(root, 'node_modules/.bin/vite'), ['--bypass-lock'], { cwd: root, env: { ...process.env, PORT: String(PORT), STORYBOARD_DIR: home, STORYBOARD_OPEN: '0', STORYBOARD_CACHE: path.join(root, 'node_modules/.vite-test') }, stdio: 'ignore', detached: true });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`http://localhost:${PORT}/`).then((r) => r.ok, () => false)) break;
     await new Promise((r) => setTimeout(r, 150));
@@ -29,7 +32,7 @@ after(async () => {
   if (process.env.SHOT) await page?.screenshot({ path: process.env.SHOT }).catch(() => {});
   await browser?.close();
   if (server?.pid) process.kill(-server.pid);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
 });
 
 const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
@@ -79,25 +82,15 @@ async function typeAt(line: number, text: string) {
 beforeEach(async () => {
   await page?.context().close();
   errors.length = 0;
-  // Every test starts from the example, put there the way a person would: as a file.
+  // Every test starts from the example.
+  project = `시험 ${++count}`;
+  dir = path.join(home, project);
+  assert.ok((await fetch(`http://localhost:${PORT}/api/projects/create?name=${encodeURIComponent(project)}`, { method: 'POST' })).ok);
   const open = await browser.newContext({ viewport: { width: 1900, height: 1000 }, colorScheme: 'light' });
   page = await open.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(`${m.text()} ${m.location().url}`));
-  await page.goto(`http://localhost:${PORT}/`);
-  await until('loaded', () => state('app.loaded'));
-  await page.evaluate(async (text) => {
-    const { app } = await import(/* @vite-ignore */ `${location.origin}/src/state/editor.svelte.ts`);
-    for (const name of Object.keys(app.project.emojis)) await app.emojiOp({ type: 'emoji-delete', name });
-    await app.importFile(new File([text], 'x.json'));
-    await app.emptyTrash();
-    localStorage.clear();
-  }, exportProject(starter()));
-  await page.reload();
-  // The page may still have been fetching an emoji the test before this one left.
-  errors.length = 0;
-  await page.evaluate(() => localStorage.removeItem('storyboard:ui'));
-  await page.reload();
+  await page.goto(here());
   await settled();
 });
 const clean = () => assert.deepEqual(errors, []);
@@ -293,7 +286,7 @@ test('an uploaded emoji is stored, picked in the panel and drawn', async () => {
   await until('stored', () => existsSync(path.join(dir, 'emojis/heart.png')));
   await inNode('queue', '비우기').click();
   await page.locator('aside').getByRole('button', { name: 'heart' }).click();
-  await until('drawn', () => node('queue').locator('img.emoji[src$="/emojis/heart"]').isVisible());
+  await until('drawn', () => node('queue').locator('img.emoji[src$="/heart"]').isVisible());
   await until('written', () => /\.setEmoji\(emoji\('heart'\)\)/.test(read('screens/queue.ts')));
   clean();
 });
@@ -561,7 +554,7 @@ test('quick open finds a screen by the text of its button', async () => {
 
 test('two windows show the same, and outside edits arrive', async () => {
   const other = await page.context().newPage();
-  await other.goto(`http://localhost:${PORT}/`);
+  await other.goto(here());
   await other.locator('[data-row="s:empty"]').waitFor();
   await row('empty').dblclick();
   await typeAt(1, ' // hi');
@@ -617,18 +610,6 @@ test('typing goes on being saved through a rename and a broken connection', asyn
   await swap('screens/empty.ts', '비어 있어요', '텅 비었어요');
   await until('saved after coming back', () => read('screens/empty.ts').includes('텅 비었어요'));
   await settled();
-  clean();
-});
-
-test('an import is not undone over what was written after it', async () => {
-  await act(`await app.importFile(new File([${JSON.stringify(exportProject(starter()))}], 'x.json'))`);
-  await settled();
-  await swap('screens/empty.ts', '비어 있어요', '새로 썼어요');
-  await until('saved', () => read('screens/empty.ts').includes('새로 썼어요'));
-  await row('queue').click();
-  await page.keyboard.press('Control+z');
-  await until('told', async () => /되돌리지 않았어요/.test(await page.locator('.notice').innerText()));
-  assert.match(read('screens/empty.ts'), /새로 썼어요/);
   clean();
 });
 
@@ -705,7 +686,7 @@ async function tool(name: string, args: object): Promise<string> {
   const res = await fetch(`http://localhost:${PORT}/mcp`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { project, ...args } } }),
   });
   const body = await res.text();
   return JSON.parse(body.startsWith('{') ? body : /^data: (.*)$/m.exec(body)![1]!).result.content[0].text;
@@ -745,4 +726,68 @@ test('agents are seen at work, each with its own cursor, and can be followed', a
   await until('over there', () => state("app.agents.some((a) => a.file === 'screens/add.ts')"));
   assert.equal(await state('app.active'), 'screens/queue.ts');
   clean();
+});
+
+test('projects are made, opened, closed, renamed and deleted from the list', async () => {
+  const list = () => page.locator('main li a b').allInnerTexts();
+  await typeAt(1, ' // last words');
+  // Closing waits for what was typed.
+  await page.locator('header .project').click();
+  await page.getByRole('menuitem', { name: '프로젝트 닫기' }).click();
+  await page.getByRole('heading', { name: '프로젝트' }).waitFor();
+  assert.match(read('screens/queue.ts'), /last words/);
+  assert.ok((await list()).includes(project));
+
+  await page.getByRole('button', { name: '새 프로젝트' }).click();
+  await page.keyboard.type(project);
+  assert.match(await page.locator('#why').innerText(), /이미 있어요/);
+  await page.getByLabel('프로젝트 이름').fill('음악봇');
+  await page.getByLabel('빈 프로젝트').check();
+  await page.getByRole('button', { name: '만들기' }).click();
+  await page.waitForURL(/project=/);
+  await until('open', () => state('app.loaded && app.project.order.length === 0'));
+  assert.equal(await page.title(), '음악봇');
+
+  // Straight from one to the other, and back by the browser's own button.
+  await page.locator('header .project').click();
+  await page.getByRole('menuitem', { name: `${project} 열기` }).click();
+  await until('the first one', () => state('app.project.order.length === 4').catch(() => false));
+  await page.goBack();
+  await until('back', async () => (await page.title()) === '음악봇');
+
+  // Renamed from elsewhere, the window goes along.
+  await until('connected', () => state('app.connected'));
+  await fetch(`http://localhost:${PORT}/api/projects/rename?name=${encodeURIComponent('음악봇')}&to=${encodeURIComponent('노래봇')}`, { method: 'POST' });
+  await until('renamed', async () => (await page.title()) === '노래봇');
+
+  await page.goto(`http://localhost:${PORT}/`);
+  await page.getByRole('button', { name: '노래봇 더 보기' }).click();
+  await page.getByRole('menuitem', { name: '이름 바꾸기' }).click();
+  await page.keyboard.type('새봇');
+  await page.keyboard.press('Enter');
+  await until('renamed here', async () => (await list()).includes('새봇') && !(await list()).includes('노래봇'));
+  await page.getByRole('button', { name: '새봇 더 보기' }).click();
+  await page.getByRole('menuitem', { name: '지우기' }).click();
+  await until('deleted', async () => !(await list()).includes('새봇'));
+  await page.getByRole('button', { name: '되돌리기' }).click();
+  await until('restored', async () => (await list()).includes('새봇'));
+  await page.goto(here('없는 봇'));
+  await until('told', async () => /없는 봇 프로젝트가 없어요/.test(await page.locator('.notice').innerText().catch(() => '')));
+  assert.deepEqual(errors, []);
+});
+
+test('a project is saved as one .dstory file, and opens as another project', async () => {
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)]);
+  await act(`await app.addEmoji('heart', new File([new Uint8Array([${[...PNG]}])], 'x.png'))`);
+  await until('emoji', () => state("'heart' in app.project.emojis"));
+  await page.locator('header .project').click();
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: '.dstory 파일로 저장' }).click()]);
+  assert.equal(file.suggestedFilename(), `${project}.dstory`);
+  await page.locator('header .project').click();
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: '파일 열기' }).click()]);
+  await picker.setFiles({ name: `${project}.dstory`, mimeType: 'application/octet-stream', buffer: readFileSync(await file.path()) });
+  await until('another', async () => (await page.title()) === `${project} 2`);
+  await settled();
+  assert.deepEqual(readFileSync(path.join(home, `${project} 2`, 'emojis/heart.png')), PNG);
+  assert.equal(readFileSync(path.join(home, `${project} 2`, 'screens/queue.ts'), 'utf8'), read('screens/queue.ts'));
 });

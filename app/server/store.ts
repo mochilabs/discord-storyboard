@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import path from 'node:path';
 import { allBotCode } from '../src/engine/botcode.ts';
 import { FLOW, SHARED, fileOf, idOf } from '../src/engine/names.ts';
-import { apply, badEmojiName, exportProject, isProjectFile, type Applied, type Emoji, type Op, type Project } from '../src/engine/project.ts';
+import { apply, badEmojiName, isProjectFile, type Applied, type Emoji, type Op, type Project } from '../src/engine/project.ts';
 import type { State } from '../src/engine/protocol.ts';
 import { Refusal } from '../src/engine/source.ts';
 import { starter } from '../src/engine/starter.ts';
@@ -21,20 +21,24 @@ const IMAGES: Array<[ext: string, mime: string, test: (b: Buffer) => boolean]> =
   ['webp', 'image/webp', (b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP'],
 ];
 
+/** A folder with any of a project's files in it. */
+export const isProject = (dir: string): boolean =>
+  ['storyboard.json', 'flow.ts', 'shared.ts'].some((file) => existsSync(path.join(dir, file))) || (existsSync(path.join(dir, 'screens')) && readdirSync(path.join(dir, 'screens')).some((f) => isProjectFile(`screens/${f}`)));
+
 export class Store {
   readonly dir: string;
   project!: Project;
   readonly versions: Record<string, number> = {};
   private readonly listeners = new Set<(event: Event) => void>();
 
-  constructor(dir: string) {
+  /** Opens the project in a folder. An empty folder gets `first`. */
+  constructor(dir: string, first: Project = starter()) {
     this.dir = path.resolve(dir);
     for (const sub of ['screens', 'emojis']) mkdirSync(path.join(this.dir, sub), { recursive: true });
-    // The example is only for an empty folder. Files that are there are the project, with or without the list.
-    const empty = ![FLOW, SHARED].some((file) => existsSync(path.join(this.dir, file))) && !this.screenFiles().length;
+    // Files that are there are the project, with or without the list.
     const nothing: Project = { order: [], files: {}, trash: [], emojis: {} };
-    if (empty && !existsSync(path.join(this.dir, META))) {
-      this.project = starter();
+    if (!isProject(this.dir)) {
+      this.project = first;
       this.save(nothing);
     } else {
       this.project = nothing;
@@ -55,7 +59,6 @@ export class Store {
 
   /** Applies one change, puts it on disk, then tells everyone. Throws a Refusal and changes nothing when it cannot. */
   change(op: Op, by: string): Applied {
-    if (op.type === 'import') this.backup();
     const before = this.project;
     const applied = apply(before, op);
     this.save(before, applied.project);
@@ -204,12 +207,6 @@ export class Store {
 
   private saveList({ order, trash, emojis }: Project): void {
     write(path.join(this.dir, META), `${JSON.stringify({ format: 'discord-storyboard', v: 1, order, emojis, trash }, null, 2)}\n`);
-  }
-
-  private backup(): void {
-    const dir = path.join(this.dir, '.before');
-    mkdirSync(dir, { recursive: true });
-    write(path.join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}.json`), exportProject(this.project));
   }
 }
 

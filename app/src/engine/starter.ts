@@ -72,6 +72,9 @@ export const songs: string[] = ['밤편지', 'Ditto', '사건의 지평선'];
   emojis: {},
 });
 
+/** A project with nothing in it yet. */
+export const blank = (): Project => ({ order: [], files: { 'flow.ts': "import { command } from 'discord-storyboard';\n", 'shared.ts': '// 여러 화면에서 같이 쓰는 값이에요.\n' }, trash: [], emojis: {} });
+
 export const newMessage = (title: string): string => `import { ContainerBuilder } from 'discord.js';
 import { screen } from 'discord-storyboard';
 

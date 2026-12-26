@@ -30,7 +30,9 @@ export const AGENT_STYLE = `
   .agent-cursor.jump { transition: opacity 200ms ease; }
   .agent-cursor svg { position: absolute; left: -2px; top: -2px; overflow: visible; filter: drop-shadow(0 1px 2px #0006); }
   .agent-cursor path { fill: var(--agent); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
-  .agent-cursor span { position: absolute; left: 13px; top: 17px; padding: 0 8px; border-radius: 4px 10px 10px 10px; background: var(--agent); color: #fff; font: 600 12px/20px system-ui, sans-serif; white-space: nowrap; box-shadow: 0 1px 4px #0005; }
+  .agent-cursor span { position: absolute; left: 13px; top: 17px; padding: 0 8px; border-radius: 4px 10px 10px 10px; background: var(--agent); color: #fff; font: 600 12px/20px system-ui, sans-serif; white-space: nowrap; box-shadow: 0 1px 4px #0005; transition: opacity 200ms ease; }
+  /* At rest it is only the arrow, so that what lies under the name can be read. */
+  .agent-cursor.idle span { opacity: 0; }
   .agent-cursor small { font-size: 11px; font-weight: 400; margin-left: 5px; }
   .agent-cursor small:empty { display: none; }
   .agent-cursor i { position: absolute; left: -18px; top: -18px; width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--agent); opacity: 0; }
@@ -88,6 +90,7 @@ export class AgentLayer {
     for (const { agent, at } of agents) {
       const d = this.all.get(agent.name) ?? this.enter(agent);
       d.doing.textContent = agent.busy ? DOING[agent.act] : '';
+      d.cursor.classList.toggle('idle', !agent.busy);
       const hit = d.hits !== agent.hits;
       d.hits = agent.hits;
       d.box.classList.toggle('on', Boolean(at) && agent.busy);

@@ -88,3 +88,8 @@ test('words the preview adds follow lang', () => {
 test('a type the renderer does not know is shown, not dropped', () => {
   assert.match(renderScreen({ message: [{ type: 99 }] }), /class="unsupported"/);
 });
+
+test('numbers with two digits get the room they need, and the ones above line up', () => {
+  assert.equal(text('9. a\n10. b').match(/class="li d0 wide"/g)?.length, 2);
+  assert.doesNotMatch(text('1. a\n2. b\n- c'), /wide/);
+});

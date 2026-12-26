@@ -10,9 +10,11 @@ import type { AgentMove } from '../src/engine/protocol.ts';
 import { Refusal } from '../src/engine/source.ts';
 import { newMessage, newModal } from '../src/engine/starter.ts';
 import type { Hub } from './hub.ts';
+import type { Projects } from './projects.ts';
 import { EMOJI_BYTES } from './store.ts';
 
 const GUIDE = `Discord bot screens written as discord.js builder code, drawn live in the user's editor.
+There can be several projects. get_project says which one the user has open; pass its name as project in every other call.
 Files: screens/<id>.ts (one screen each, the file name is the ID), shared.ts (values several screens use), flow.ts (commands).
 A screen: export default screen('Title', builder or [builders], { ephemeral?: true }). A ModalBuilder makes it a modal.
 .to('screenId', 'when?') on a button, menu, option or modal says where it leads. command('/name', 'screenId', 'when?') in flow.ts is an entry point.
@@ -31,9 +33,9 @@ async function outcome(hub: Hub, said: string) {
   return text(problems.length ? `${said}\nProblems now:\n${problems.map((p) => `- ${p.level} ${p.file}${p.line ? `:${p.line}` : ''} ${p.message}`).join('\n')}` : `${said}\nNo problems.`);
 }
 
-function build(hub: Hub): McpServer {
+function build(projects: Projects): McpServer {
   const server = new McpServer({ name: 'discord-storyboard', version: '0.1.0' }, { instructions: GUIDE });
-  const { store } = hub;
+  const project = z.string().describe('The name of the project, as get_project gives it');
   const id = z.string().describe('Screen ID, such as queue');
   const refused = (error: unknown) => {
     if (error instanceof Refusal) return { ...text(error.message), isError: true };
@@ -43,11 +45,16 @@ function build(hub: Hub): McpServer {
   /** One line, and short enough to sit on a cursor. */
   const named = (name: string | undefined) => (name ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 24).trim() || 'Claude';
   const fail = (said: string) => ({ ...text(said), isError: true });
-  const change = async (who: string | undefined, op: Op, at: Omit<AgentMove, 'name' | 'done'>, after: string | undefined, said: (r: { links?: number; unsure?: number }) => string) => {
+  /** Runs a tool on the project it names. */
+  const within = <A extends { project: string }, R>(run: (hub: Hub, args: A) => R) => (args: A): R | ReturnType<typeof fail> => {
+    const hub = projects.hub(args.project);
+    return hub ? run(hub, args) : fail(`No project ${args.project}. Projects: ${projects.names.join(', ') || 'none'}`);
+  };
+  const change = async (hub: Hub, who: string | undefined, op: Op, at: Omit<AgentMove, 'name' | 'done'>, after: string | undefined, said: (r: { links?: number; unsure?: number }) => string) => {
     const name = named(who);
     try {
       await hub.agent({ name, ...at }, true);
-      const done = store.change(op, `mcp:${name}`);
+      const done = hub.store.change(op, `mcp:${name}`);
       void hub.agent({ name, act: at.act, ...(after ? { file: after } : {}), done: true });
       return await outcome(hub, said(done));
     } catch (error) {
@@ -58,8 +65,9 @@ function build(hub: Hub): McpServer {
    * Changes the text of a file. `next` works out the new text, or why not, and is asked again once the cursor
    * is there: the user may have typed in the meantime.
    */
-  const rewrite = async (who: string | undefined, file: string, next: (now: string) => { text: string } | { why: string }, said: string) => {
+  const rewrite = async (hub: Hub, who: string | undefined, file: string, next: (now: string) => { text: string } | { why: string }, said: string) => {
     const name = named(who);
+    const { store } = hub;
     const now = () => (Object.hasOwn(store.project.files, file) ? store.project.files[file]! : undefined);
     const plan = (): { old: string; text: string } | { why: string } => {
       const old = now();
@@ -85,44 +93,69 @@ function build(hub: Hub): McpServer {
 
   server.registerTool(
     'get_project',
-    { description: 'Lists screens, commands, emoji and problems, and what the user is looking at now. Start here.', inputSchema: z.object({ agent }), annotations: { readOnlyHint: true } },
-    async ({ agent: who }) => {
+    {
+      description: 'Lists screens, commands, emoji and problems of a project, and what the user is looking at now. Start here. Without a name it is the one the user has open.',
+      inputSchema: z.object({ project: z.string().optional(), agent }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project: wanted, agent: who }) => {
+      const { names, shown } = projects;
+      const name = wanted ?? (shown.length === 1 ? shown[0] : names.length === 1 ? names[0] : undefined);
+      if (name === undefined) return fail(names.length ? `${shown.length ? `Several projects are open: ${shown.join(', ')}.` : `No project is open. Projects: ${names.join(', ')}.`} Ask the user which one, and pass its name.` : 'There is no project yet. Make one with create_project.');
+      const hub = projects.hub(name);
+      if (!hub) return fail(`No project ${name}. Projects: ${names.join(', ') || 'none'}`);
+      const { store } = hub;
       void hub.agent({ name: named(who), act: 'look' });
       const seen = await hub.report();
-      const { project } = store;
+      const { project: now } = store;
       return text({
+        project: name,
+        otherProjects: names.filter((n) => n !== name),
         folder: store.dir,
         editorOpen: hub.editors > 0,
         upToDate: seen?.current ?? false,
-        screens: project.order.map((s) => {
+        screens: now.order.map((s) => {
           const found = seen?.report.screens[s];
           return { id: s, file: fileOf(s), ...(found ? { title: found.title, kind: found.modal ? 'modal' : 'message', links: found.links, ...(found.stopped ? { stopped: true } : {}) } : {}) };
         }),
-        emojis: Object.keys(project.emojis),
-        deleted: project.trash.map((d) => d.id),
+        emojis: Object.keys(now.emojis),
+        deleted: now.trash.map((d) => d.id),
         problems: seen?.report.problems ?? [],
         user: { screen: seen?.report.current, selected: seen?.report.selected },
-        flow: project.files['flow.ts'],
+        flow: now.files['flow.ts'],
       });
     },
   );
   server.registerTool(
+    'create_project',
+    { description: 'Makes a new project. The user opens it from the list in the editor.', inputSchema: z.object({ name: z.string(), example: z.boolean().default(false).describe('Start with four example screens instead of none') }) },
+    async ({ name, example }) => {
+      try {
+        return text(`Made ${projects.create(name.normalize('NFC').trim(), example ? 'example' : 'blank')}. The user has to open it at /?project=${encodeURIComponent(name.normalize('NFC').trim())} before you can see problems.`);
+      } catch (error) {
+        return refused(error);
+      }
+    },
+  );
+  server.registerTool(
     'read_file',
-    { description: 'Reads one file of the project. The last line of the answer gives its version, which write_file needs.', inputSchema: z.object({ file: z.string().describe('flow.ts, shared.ts or screens/<id>.ts'), agent }), annotations: { readOnlyHint: true } },
-    async ({ file, agent: who }) => {
+    { description: 'Reads one file of the project. The last line of the answer gives its version, which write_file needs.', inputSchema: z.object({ project, file: z.string().describe('flow.ts, shared.ts or screens/<id>.ts'), agent }), annotations: { readOnlyHint: true } },
+    within(async (hub, { file, agent: who }) => {
+      const { store } = hub;
       const found = Object.hasOwn(store.project.files, file) ? store.project.files[file] : undefined;
       if (found !== undefined) void hub.agent({ name: named(who), act: 'read', file });
       return found === undefined ? { ...text(`No file ${file}. Files: ${Object.keys(store.project.files).join(', ')}`), isError: true } : { content: [{ type: 'text' as const, text: found }, { type: 'text' as const, text: `version: ${store.versions[file]}` }] };
-    },
+    }),
   );
   server.registerTool(
     'edit_file',
     {
       description: 'Replaces one piece of text in a file. old_text must be there exactly once. Safer than write_file while the user is typing.',
-      inputSchema: z.object({ file: z.string(), old_text: z.string().min(1), new_text: z.string(), agent }),
+      inputSchema: z.object({ project, file: z.string(), old_text: z.string().min(1), new_text: z.string(), agent }),
     },
-    ({ file, old_text, new_text, agent: who }) =>
+    within((hub, { file, old_text, new_text, agent: who }) =>
       rewrite(
+        hub,
         who,
         file,
         (now) => {
@@ -131,80 +164,83 @@ function build(hub: Hub): McpServer {
         },
         `Changed ${file}.`,
       ),
+    ),
   );
   server.registerTool(
     'write_file',
     {
       description: 'Replaces the whole text of an existing file. Needs the version read_file gave, and is refused when the file has changed since. Use add_screen for a new one.',
-      inputSchema: z.object({ file: z.string(), text: z.string(), version: z.number().int(), agent }),
+      inputSchema: z.object({ project, file: z.string(), text: z.string(), version: z.number().int(), agent }),
     },
-    ({ file, text: body, version, agent: who }) =>
+    within((hub, { file, text: body, version, agent: who }) =>
       rewrite(
+        hub,
         who,
         file,
-        (now) => (store.versions[file] === version ? { text: body } : { why: `${file} has changed since version ${version}. It is now version ${store.versions[file]}:\n${now}` }),
+        (now) => (hub.store.versions[file] === version ? { text: body } : { why: `${file} has changed since version ${version}. It is now version ${hub.store.versions[file]}:\n${now}` }),
         `Wrote ${file}.`,
       ),
+    ),
   );
   server.registerTool(
     'add_screen',
     {
       description: 'Adds a screen. Without code it starts from a template that works.',
-      inputSchema: z.object({ id, title: z.string().optional(), kind: z.enum(['message', 'modal']).default('message'), code: z.string().optional(), after: z.string().optional().describe('Put it below this screen'), agent }),
+      inputSchema: z.object({ project, id, title: z.string().optional(), kind: z.enum(['message', 'modal']).default('message'), code: z.string().optional(), after: z.string().optional().describe('Put it below this screen'), agent }),
     },
-    async ({ id: name, title = name, kind, code, after, agent: who }) => {
+    within(async (hub, { id: name, title = name, kind, code, after, agent: who }) => {
       const quoted = title.replace(/[\\']/g, '\\$&').replace(/\s*\n\s*/g, ' ');
       const body = code ?? (kind === 'modal' ? newModal(quoted, name) : newMessage(quoted));
-      return change(who, { type: 'add', id: name, text: body, ...(after ? { after } : {}) }, { act: 'add', ...(after ? { file: fileOf(after) } : {}) }, fileOf(name), () => `Added ${fileOf(name)}.`);
-    },
+      return change(hub, who, { type: 'add', id: name, text: body, ...(after ? { after } : {}) }, { act: 'add', ...(after ? { file: fileOf(after) } : {}) }, fileOf(name), () => `Added ${fileOf(name)}.`);
+    }),
   );
-  server.registerTool('rename_screen', { description: 'Renames a screen ID and every .to() and command() that names it.', inputSchema: z.object({ from: id, to: id, agent }) }, ({ from, to, agent: who }) =>
-    change(who, { type: 'rename', from, to }, { act: 'rename', file: fileOf(from) }, fileOf(to), ({ links, unsure }) => `Renamed ${from} to ${to}. ${links} links followed.${unsure ? ` ${unsure} links are worked out in code and were left alone.` : ''}`),
-  );
-  server.registerTool('delete_screen', { description: 'Moves a screen to the deleted list. restore_screen brings it back.', inputSchema: z.object({ id, agent }) }, ({ id: name, agent: who }) =>
-    change(who, { type: 'delete', id: name }, { act: 'delete', file: fileOf(name) }, undefined, ({ links }) => `Deleted ${name}. ${links} links still point at it.`),
-  );
-  server.registerTool('restore_screen', { description: 'Brings a deleted screen back.', inputSchema: z.object({ id, agent }) }, ({ id: name, agent: who }) => change(who, { type: 'restore', id: name }, { act: 'restore' }, fileOf(name), () => `Restored ${name}.`));
-  server.registerTool('order_screens', { description: 'Sets the order of the screen list.', inputSchema: z.object({ order: z.array(z.string()), agent }) }, ({ order, agent: who }) => change(who, { type: 'order', order }, { act: 'order' }, undefined, () => 'Reordered.'));
-  server.registerTool('export_bot_code', { description: 'Writes the screens as plain discord.js code (no .to(), screen() or emoji()) into the bot/ folder of the project.', inputSchema: z.object({ agent }) }, async ({ agent: who }) => {
+  server.registerTool('rename_screen', { description: 'Renames a screen ID and every .to() and command() that names it.', inputSchema: z.object({ project, from: id, to: id, agent }) }, within((hub, { from, to, agent: who }) =>
+    change(hub, who, { type: 'rename', from, to }, { act: 'rename', file: fileOf(from) }, fileOf(to), ({ links, unsure }) => `Renamed ${from} to ${to}. ${links} links followed.${unsure ? ` ${unsure} links are worked out in code and were left alone.` : ''}`),
+  ));
+  server.registerTool('delete_screen', { description: 'Moves a screen to the deleted list. restore_screen brings it back.', inputSchema: z.object({ project, id, agent }) }, within((hub, { id: name, agent: who }) =>
+    change(hub, who, { type: 'delete', id: name }, { act: 'delete', file: fileOf(name) }, undefined, ({ links }) => `Deleted ${name}. ${links} links still point at it.`),
+  ));
+  server.registerTool('restore_screen', { description: 'Brings a deleted screen back.', inputSchema: z.object({ project, id, agent }) }, within((hub, { id: name, agent: who }) => change(hub, who, { type: 'restore', id: name }, { act: 'restore' }, fileOf(name), () => `Restored ${name}.`)));
+  server.registerTool('order_screens', { description: 'Sets the order of the screen list.', inputSchema: z.object({ project, order: z.array(z.string()), agent }) }, within((hub, { order, agent: who }) => change(hub, who, { type: 'order', order }, { act: 'order' }, undefined, () => 'Reordered.')));
+  server.registerTool('export_bot_code', { description: 'Writes the screens as plain discord.js code (no .to(), screen() or emoji()) into the bot/ folder of the project.', inputSchema: z.object({ project, agent }) }, within(async (hub, { agent: who }) => {
     void hub.agent({ name: named(who), act: 'export' });
     try {
-      return text(`Written to ${store.exportBot()}`);
+      return text(`Written to ${hub.store.exportBot()}`);
     } catch (error) {
       return refused(error);
     }
-  });
-  server.registerTool('show_screen', { description: "Opens a screen in the user's editor.", inputSchema: z.object({ id, agent }) }, async ({ id: name, agent: who }) => {
-    if (!store.project.order.includes(name)) return { ...text(`No screen ${name}.`), isError: true };
+  }));
+  server.registerTool('show_screen', { description: "Opens a screen in the user's editor.", inputSchema: z.object({ project, id, agent }) }, within(async (hub, { id: name, agent: who }) => {
+    if (!hub.store.project.order.includes(name)) return { ...text(`No screen ${name}.`), isError: true };
     if (!hub.editors) return { ...text('No editor is open.'), isError: true };
     void hub.agent({ name: named(who), act: 'show', file: fileOf(name) });
     hub.tell({ type: 'show', screen: name });
     return text(`Showing ${name}.`);
-  });
+  }));
   server.registerTool(
     'add_emoji',
     {
       description: `Adds a custom emoji from an image file on this computer (PNG, JPG, GIF or WEBP, up to ${EMOJI_BYTES / 1024}KB). Use it in code as emoji('name').`,
-      inputSchema: z.object({ name: z.string().describe('Letters, digits and _, 2 to 32'), path: z.string().describe('Absolute path of the image'), agent }),
+      inputSchema: z.object({ project, name: z.string().describe('Letters, digits and _, 2 to 32'), path: z.string().describe('Absolute path of the image'), agent }),
     },
-    async ({ name, path: at, agent: who }) => {
+    within(async (hub, { name, path: at, agent: who }) => {
       void hub.agent({ name: named(who), act: 'emoji' });
       try {
         const info = statSync(at, { throwIfNoEntry: false });
         if (!info?.isFile()) throw new Refusal(`No file at ${at}.`);
         if (info.size > EMOJI_BYTES) throw new Refusal('The image is over 256KB.');
-        store.addEmoji(name, readFileSync(at), `mcp:${named(who)}`);
+        hub.store.addEmoji(name, readFileSync(at), `mcp:${named(who)}`);
         return text(`Added. Write it as emoji('${name}').`);
       } catch (error) {
         return refused(error);
       }
-    },
+    }),
   );
   return server;
 }
 
-export async function answerMcp(hub: Hub, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const server = build(hub);
+export async function answerMcp(projects: Projects, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const server = build(projects);
   const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   res.on('close', () => void server.close());
   await server.connect(transport);

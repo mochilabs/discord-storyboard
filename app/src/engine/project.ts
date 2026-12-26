@@ -33,8 +33,7 @@ export type Op =
   | { type: 'emoji-add'; name: string; emoji: Emoji }
   | { type: 'emoji-rename'; from: string; to: string }
   | { type: 'emoji-id'; name: string; id: string }
-  | { type: 'emoji-delete'; name: string }
-  | { type: 'import'; project: Project };
+  | { type: 'emoji-delete'; name: string };
 
 export interface Applied {
   project: Project;
@@ -155,15 +154,6 @@ export function apply(project: Project, op: Op): Applied {
     case 'emoji-delete':
       if (!(op.name in project.emojis)) throw new Refusal(`${op.name} 이모지가 없어요.`);
       return { project: { ...project, emojis: without(project.emojis, op.name) } };
-    case 'import':
-      return {
-        project: {
-          ...op.project,
-          emojis: { ...project.emojis, ...op.project.emojis },
-          // What was deleted before stays within reach. Undoing an import brings its own list back, so each only once.
-          trash: [...project.trash, ...op.project.trash.filter((d) => !project.trash.some((t) => t.id === d.id && t.at === d.at))],
-        },
-      };
   }
 }
 
@@ -291,8 +281,38 @@ export function merge(base: string, mine: string, theirs: string): string | unde
 
 export const FORMAT = 'discord-storyboard';
 
-export function exportProject({ order, files, emojis }: Project): string {
-  return JSON.stringify({ format: FORMAT, v: 1, order, files, emojis }, null, 2);
+/** The project as one file. `pictures` holds the bytes of its emoji in base64, by name. */
+export function exportProject({ order, files, emojis }: Project, pictures: Record<string, string> = {}): string {
+  return JSON.stringify({ format: FORMAT, v: 1, order, files, emojis, pictures }, null, 2);
+}
+/** The emoji of a project file. Files from before they were put in have none. */
+export function readPictures(text: string): Array<{ name: string; id?: string; bytes: string }> {
+  const { emojis, pictures } = JSON.parse(text);
+  return Object.entries<any>(pictures ?? {}).flatMap(([name, bytes]) => {
+    const id = emojis?.[name]?.id;
+    return typeof bytes === 'string' && !badEmojiName(name) ? [{ name, bytes, ...(typeof id === 'string' && /^\d{17,20}$/.test(id) ? { id } : {}) }] : [];
+  });
+}
+
+/** What a project file is called on disk. */
+export const EXTENSION = '.dstory';
+/** Why a project cannot have this name, which is also the name of its folder on any system. */
+export function badProjectName(name: string, taken: string[]): string | undefined {
+  if (!name) return '이름을 적어 주세요.';
+  if (name.length > 40) return '이름은 40자까지 쓸 수 있어요.';
+  if (/[\\/:*?"<>|\p{C}]/u.test(name)) return '이름에 \\ / : * ? " < > |는 쓸 수 없어요.';
+  if (/^\.|[. ]$|^ /.test(name)) return '이름은 점이나 빈칸으로 시작하거나 끝날 수 없어요.';
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)) return '윈도우에서 쓸 수 없는 이름이에요.';
+  const other = taken.find((t) => t.toLowerCase() === name.toLowerCase());
+  return other ? `${other} 프로젝트가 이미 있어요.` : undefined;
+}
+/** The nearest name that can be used, for a project that comes with one of its own. */
+export function freeProjectName(wanted: string, taken: string[]): string {
+  const base = wanted.replace(/[\\/:*?"<>|\p{C}]/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 36).trim();
+  const start = badProjectName(base, []) ? '새 프로젝트' : base;
+  let name = start;
+  for (let n = 2; badProjectName(name, taken); n++) name = `${start} ${n}`;
+  return name;
 }
 
 /** Reads an exported file, refusing all of it when any of it is wrong. */
@@ -301,7 +321,7 @@ export function readImport(text: string): Project {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Refusal('JSON 파일이 아니에요.');
+    throw new Refusal('프로젝트 파일이 아니에요.');
   }
   if (data?.format !== FORMAT) throw new Refusal('이 편집기에서 내보낸 파일이 아니에요.');
   if (data.v !== 1) throw new Refusal('더 새로운 버전에서 내보낸 파일이에요. 편집기를 업데이트해 주세요.');

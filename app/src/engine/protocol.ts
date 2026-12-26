@@ -38,6 +38,17 @@ export const TRAVEL = 450;
 /** Who changed something, when it was an agent. */
 export const agentIn = (by: string | undefined): string | undefined => (by?.startsWith('mcp:') ? by.slice(4) : undefined);
 
+/** How the server closes a window's connection when the project is not there, or not any more. */
+export const GONE = 4404;
+export interface ProjectInfo {
+  name: string;
+  screens: number;
+  /** When a file of it last changed. */
+  changed: number;
+  /** How many windows it is open in. */
+  windows: number;
+}
+
 export type FromEditor = { type: 'op'; id: number; op: Op }
   | { type: 'report'; report: Report }
   /** Writes the code for the bot into the project folder. */
@@ -49,4 +60,6 @@ export type FromServer =
   | { type: 'refused'; id: number; message: string }
   | { type: 'stale'; id: number; file: string; text: string; version: number }
   | { type: 'show'; screen: string }
+  /** The project has another name now, or without one, it is gone. */
+  | { type: 'moved'; to?: string }
   | ({ type: 'agent' } & AgentMove);

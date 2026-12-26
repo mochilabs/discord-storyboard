@@ -18,7 +18,7 @@ export const css = `
 .dsb .text>:first-child{margin-top:0}.dsb .text>:last-child{margin-bottom:0}
 .dsb .subtext{font-size:13px;line-height:1.3;color:#949398}.dsb .subtext img.emoji{width:1.2em;height:1.2em;vertical-align:-.22em}
 .dsb blockquote{margin:2px 0;padding-left:12px;border-left:4px solid #4a4a52;border-radius:2px}
-.dsb .li{position:relative;padding-left:18px}.dsb .li.d1{margin-left:18px}.dsb .li.d2{margin-left:36px}.dsb .marker{position:absolute;left:2px}
+.dsb .li{position:relative;padding-left:18px}.dsb .li.wide{padding-left:27px}.dsb .li.d1{margin-left:18px}.dsb .li.d2{margin-left:36px}.dsb .marker{position:absolute;left:2px}
 .dsb .gap{height:.9em}
 .dsb code{background:#111114;border:1px solid #2c2c31;border-radius:4px;padding:0 3px;font:13.5px/1.4 ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace}
 .dsb pre{margin:4px 0;background:#111114;border:1px solid #2c2c31;border-radius:6px;padding:8px 10px;white-space:pre-wrap;font:13.5px/1.4 ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace}

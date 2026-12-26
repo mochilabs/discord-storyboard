@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app } from './state/editor.svelte.ts';
+  import { ACCEPT, PROJECT, projects, receive } from './state/where.ts';
   import Code from './ui/Code.svelte';
   import Icon from './ui/Icon.svelte';
   import Inspector from './ui/Inspector.svelte';
@@ -51,7 +52,17 @@
     run?.();
   }
 
-  const read = (file: File | null | undefined) => file && app.importFile(file).catch((e) => app.fail(e));
+  /** A file is a project of its own: what is open here stays as it is. */
+  const read = (file: File | null | undefined) => file && tried(receive(file).then((name) => app.leave(name)));
+  async function projectMenu(at: { x: number; y: number }) {
+    const { projects: all, only } = await projects();
+    openMenu(at, [
+      ...all.filter((p) => p.name !== PROJECT).slice(0, 6).map((p) => ({ label: `${p.name} 열기`, run: () => tried(app.leave(p.name)) })),
+      ...(only === undefined ? [{ label: '파일 열기', run: () => importer.click() }] : []),
+      { label: '.dstory 파일로 저장', run: () => tried(app.exportFile()) },
+      ...(only === undefined ? [{ label: '프로젝트 닫기', run: () => tried(app.leave()) }] : []),
+    ]);
+  }
 
   function drag(e: PointerEvent, set: (x: number) => void) {
     const bar = e.currentTarget as HTMLElement;
@@ -73,13 +84,14 @@
   };
 </script>
 
+<svelte:head><title>{PROJECT}</title></svelte:head>
 <svelte:window
   bind:innerWidth={width}
   ondragover={(e) => e.dataTransfer?.types.includes('Files') && e.preventDefault()}
   ondrop={(e) => {
     if (!e.dataTransfer?.files.length) return;
     e.preventDefault();
-    void read(e.dataTransfer.files[0]);
+    read(e.dataTransfer.files[0]);
   }}
   onpointerdowncapture={(e) => (e.target as Element).closest?.('.agent') || (app.following = undefined)}
   onbeforeunload={(e) => app.unsaved.size && !app.connected && e.preventDefault()}
@@ -88,7 +100,7 @@
 <div class={['app', { narrow, single }]}>
   <header>
     <button class="icon-btn" title="목록 보기 (Ctrl+B)" aria-label="화면 목록" aria-expanded={app.listOpen} onclick={() => (app.listOpen = !app.listOpen)}><Icon name="list" /></button>
-    <button class="btn bare" aria-haspopup="menu" onclick={(e) => openMenu(under(e.currentTarget), [{ label: '프로젝트 내보내기', run: () => app.exportFile() }, { label: '프로젝트 가져오기', run: () => importer.click() }])}>파일</button>
+    <button class="btn bare project" aria-haspopup="menu" title="다른 프로젝트 열기, 저장, 닫기" onclick={(e) => tried(projectMenu(under(e.currentTarget)))}><b class="cut">{PROJECT}</b><Icon name="down" size={12} /></button>
     <button class="btn find" onclick={() => (app.jumping = true)}><Icon name="search" /><span>화면으로 가기</span><kbd>Ctrl+P</kbd></button>
     {#if !single}
       <div class="panes" role="group" aria-label="패널">
@@ -103,7 +115,7 @@
     {/if}
     <button class="btn main" aria-haspopup="menu" title=".to() 같은 편집기 전용 코드를 지운 discord.js 코드예요." onclick={(e) => openMenu(under(e.currentTarget), exports())}>봇 코드 내보내기</button>
     <span class={['saved', { bad: app.loaded && !app.connected }]} role="status">{!app.loaded ? '여는 중' : !app.connected ? '서버와 끊겼어요. 고친 코드는 이 창에 있어요.' : app.unsaved.size ? '저장하는 중' : '저장됨'}</span>
-    <input type="file" hidden accept=".json,application/json" bind:this={importer} onchange={() => (read(importer.files?.[0]), (importer.value = ''))} />
+    <input type="file" hidden accept={ACCEPT} bind:this={importer} onchange={() => (read(importer.files?.[0]), (importer.value = ''))} />
   </header>
 
   <main>
@@ -156,6 +168,10 @@
     padding: 0 8px;
     background: var(--panel);
     border-bottom: 1px solid var(--line);
+  }
+  .project {
+    max-width: 220px;
+    padding: 0 6px;
   }
   .find {
     margin: 0 auto;

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { customEmoji, FIELD, nameOf, typeOf, type Field } from '../engine/inspect.ts';
   import { app } from '../state/editor.svelte.ts';
+  import { emojiUrl } from '../state/where.ts';
   import Icon from './Icon.svelte';
 
   const id = $derived(app.selected!);
@@ -90,7 +91,7 @@
               <input class={['field', { id: f.method === 'setCustomId' }]} id={key} value={text(f)} inputmode={f.kind === 'number' ? 'numeric' : undefined} aria-invalid={missing(f) || wrongIn(f).length > 0} spellcheck="false" autocomplete="off" oninput={(e) => type_(f, e.currentTarget.value)} onfocus={() => app.fieldBreak(id)} onblur={() => ((typing = undefined), app.fieldBreak(id))} />
               {#if f.kind === 'emoji' && (Object.keys(app.project.emojis).length || f.value)}
                 <div class="emojis">
-                  {#each Object.keys(app.project.emojis) as e (e)}<button title={e} aria-label={e} aria-pressed={custom(f) === e} onclick={() => app.setField(id, f, `:${e}`)}><img src="/emojis/{e}" alt="" /></button>{/each}
+                  {#each Object.keys(app.project.emojis) as e (e)}<button title={e} aria-label={e} aria-pressed={custom(f) === e} onclick={() => app.setField(id, f, `:${e}`)}><img src={emojiUrl(e)} alt="" /></button>{/each}
                   {#if f.value}<button class="btn bare" onclick={() => app.setField(id, f, null)}>빼기</button>{/if}
                 </div>
               {/if}
