@@ -170,3 +170,19 @@ kbd {
   white-space: nowrap;
   min-width: 0;
 }
+
+/* Agents in the code. Their colors come from ui/agents.ts. */
+.agent-mark {
+  background: color-mix(in srgb, var(--agent) 22%, transparent);
+}
+.agent-caret {
+  border-left: 2px solid var(--agent);
+}
+.agent-name {
+  padding: 0 6px;
+  border-radius: 4px;
+  font: 600 11px/16px system-ui, sans-serif;
+  color: #fff;
+  white-space: nowrap;
+  pointer-events: none;
+}

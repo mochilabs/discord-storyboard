@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { AGENT_STYLE, AgentLayer, COLORS, DOING } from './agents.ts';
   import { fileOf } from '../engine/names.ts';
   import { nameOf, typeOf } from '../engine/inspect.ts';
   import { typeOfKind, type Kind, type Target } from '../engine/change.ts';
@@ -143,6 +144,41 @@
     });
   });
 
+  // ---- agents at work -------------------------------------------------------------------------
+
+  let layer: AgentLayer | undefined;
+  let zoomed = 0;
+  const seek = (place: ReturnType<typeof app.placeOf>): Element | undefined => {
+    const doc = frame.contentDocument!;
+    for (const id of place?.units ?? []) {
+      const el = doc.querySelector(`[data-at="${CSS.escape(id)}"]`);
+      if (el) return el;
+    }
+    const node = place?.node === undefined ? undefined : doc.querySelector(`.node[data-node="${CSS.escape(place.node)}"]`);
+    if (node) return node.querySelector(':scope > :is(.dsb, .slash, .broken)') ?? node;
+    // One screen alone has no node around it.
+    return app.view === 'screen' && place?.node === app.current ? (doc.querySelector('.dsb') ?? undefined) : undefined;
+  };
+  $effect(() => {
+    void [html, resized];
+    const { agents, zoom, view } = app;
+    const places = agents.map((agent) => ({ agent, place: app.placeOf(agent) }));
+    if (!ready || app.dragging) return;
+    // The code is ahead of the picture for a moment. The new picture comes with its own turn.
+    if (places.some((p) => !p.place)) return;
+    const at = view === 'flow' ? zoom : 1;
+    layer!.draw(places.map(({ agent, place }) => ({ agent, at: seek(place) })), at !== zoomed);
+    zoomed = at;
+  });
+  $effect(() => {
+    void html;
+    const agent = app.agents.find((a) => a.name === app.following);
+    const place = agent && app.placeOf(agent);
+    if (!ready || !place) return;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    requestAnimationFrame(() => seek(place)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: calm ? 'auto' : 'smooth' }));
+  });
+
   // ---- the canvas: moved with the hand, sized with the wheel --------------------------------
 
   let home = '';
@@ -240,7 +276,8 @@
     doc.open();
     doc.write('<!doctype html><html><head><style id="board-style"></style><style id="app-style"></style></head><body></body></html>');
     doc.close();
-    doc.getElementById('app-style')!.textContent = STYLE;
+    doc.getElementById('app-style')!.textContent = STYLE + AGENT_STYLE;
+    layer = new AgentLayer(doc);
     listen(doc);
     shortcuts(doc.defaultView!);
     ready = true;
@@ -422,6 +459,8 @@
     let over: string | undefined;
     doc.documentElement.addEventListener('pointerleave', () => name((over = undefined), 'hovered'));
     let pan: { x: number; y: number; moved: boolean } | undefined;
+    // Taking the picture in hand is the end of going along with someone else.
+    for (const type of ['pointerdown', 'wheel']) doc.addEventListener(type, () => (app.following = undefined), { capture: true, passive: true });
     doc.addEventListener('pointerdown', (e) => {
       const on = e.target as Element;
       if (e.button === 0 && on.closest('.port') && portFor) {
@@ -617,6 +656,9 @@
         <button class="icon-btn" title="한눈에 맞추기" aria-label="한눈에 맞추기" onclick={fit}><Icon name="fit" /></button>
       </div>
     {/if}
+    {#each app.agents as a (a.name)}
+      <button class="btn agent" aria-pressed={app.following === a.name} title={app.following === a.name ? '그만 따라가기' : `${a.name} 따라가기`} style:--agent={COLORS[a.color]} onclick={() => app.follow(a.name)}><i></i><span class="cut">{a.name}</span>{#if a.busy}<small>{DOING[a.act]}</small>{/if}</button>
+    {/each}
     <span class={['hint', { warned }]} role="status">{hint}</span>
     <button class="btn sim" aria-pressed={app.simulating} aria-label="시뮬레이터" title="디스코드에서처럼 눌러 봐요" onclick={() => (app.simulating = !app.simulating)}><Icon name="play" /><span>시뮬레이터</span></button>
   </div>
@@ -699,6 +741,25 @@
     background: var(--accent-soft);
     border-color: var(--accent);
   }
+  .agent {
+    max-width: 240px;
+    height: 26px;
+  }
+  .agent i {
+    width: 8px;
+    height: 8px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--agent);
+  }
+  .agent small {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .agent[aria-pressed='true'] {
+    border-color: var(--agent);
+    box-shadow: inset 0 0 0 1px var(--agent);
+  }
   .warned {
     color: var(--bad) !important;
   }
@@ -726,7 +787,8 @@
     display: none;
   }
   @container picture (max-width: 480px) {
-    .sim span {
+    .sim span,
+    .agent small {
       display: none;
     }
   }

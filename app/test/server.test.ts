@@ -116,7 +116,7 @@ test('MCP tools change the project in front of the editor', { timeout: 15000 }, 
   const edited = tool('edit_file', { file: 'screens/empty.ts', old_text: '대기열이 비어 있어요.', new_text: '비었어요.' });
   const seen = await e.next('write');
   assert.match(seen.text, /비었어요/);
-  assert.equal(seen.by, 'claude');
+  assert.equal(seen.by, 'mcp:Claude');
   e.send({ type: 'report', report: { versions: store.versions, screens: {}, problems: [{ level: 'error', file: 'screens/empty.ts', line: 3, message: 'oops' }] } });
   assert.match((await edited).text, /error screens\/empty\.ts:3 oops/);
 
@@ -134,6 +134,34 @@ test('MCP tools change the project in front of the editor', { timeout: 15000 }, 
   assert.match(late.text, /typed by hand/);
   await tool('show_screen', { id: 'picked' });
   assert.equal((await e.next('show')).screen, 'picked');
+});
+
+test('editors see which agent is where, before and after its change', { timeout: 15000 }, async () => {
+  const e = await editor();
+  const file = 'screens/picked.ts';
+  const old = store.project.files[file]!;
+  await tool('read_file', { file, agent: '  디자이너\n' + 'x'.repeat(50) });
+  const read = await e.next('agent');
+  assert.deepEqual([read.act, read.file, read.name.startsWith('디자이너 x'), read.name.length], ['read', file, true, 24]);
+
+  const at = old.indexOf('빼기');
+  const edited = tool('edit_file', { file, old_text: "setLabel('빼기')", new_text: "setLabel('지우기')", agent: '작가' });
+  const going = await e.next('agent');
+  assert.deepEqual([going.name, going.start, going.done], ['작가', at, undefined]);
+  assert.equal(store.project.files[file], old);
+  assert.equal((await e.next('write')).by, 'mcp:작가');
+  const there = await e.next('agent');
+  assert.equal(there.done, true);
+  assert.equal(store.project.files[file]!.slice(there.start, there.end), '지우');
+  e.send({ type: 'report', report: { versions: { ...store.versions }, screens: {}, problems: [] } });
+  assert.match((await edited).text, /No problems/);
+
+  // What the user typed while the cursor was on its way is kept, and a change that no longer fits is refused.
+  const late = tool('edit_file', { file, old_text: "setLabel('지우기')", new_text: "setLabel('빼기')" });
+  assert.equal((await e.next('agent')).name, 'Claude');
+  store.change({ type: 'write', file, text: old }, 'test');
+  assert.ok((await late).isError);
+  assert.equal(store.project.files[file], old);
 });
 
 test('files changed by another program are followed, new ones included', { timeout: 5000 }, async () => {

@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { FromEditor, FromServer, Report } from '../src/engine/protocol.ts';
+import { TRAVEL, type AgentMove, type FromEditor, type FromServer, type Report } from '../src/engine/protocol.ts';
 import { Refusal } from '../src/engine/source.ts';
 import { answerMcp } from './mcp.ts';
 import { EMOJI_BYTES, Store } from './store.ts';
@@ -113,6 +113,12 @@ export class Hub {
         this.send(socket, { type: 'refused', id, message: error instanceof Refusal ? error.message : `저장하지 못했어요. ${(error as Error).message}` });
       }
     });
+  }
+
+  /** Shows the editors where an agent is. Before a change it takes as long as the cursor needs to get there. */
+  async agent(move: AgentMove, wait = false): Promise<void> {
+    this.tell({ type: 'agent', ...move });
+    if (wait && this.sockets.size) await new Promise((r) => setTimeout(r, TRAVEL));
   }
 
   get editors(): number {

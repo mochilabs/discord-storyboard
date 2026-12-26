@@ -3,6 +3,7 @@
   import { fileOf, idOf } from '../engine/names.ts';
   import { findRefs } from '../engine/project.ts';
   import { app } from '../state/editor.svelte.ts';
+  import { COLORS } from './agents.ts';
   import { loadTypes, monaco } from './monaco.ts';
   import Tabs from './Tabs.svelte';
 
@@ -37,6 +38,7 @@
       tabSize: 2,
     });
     app.editor = editor;
+    made = editor;
     app.attach();
     const theme = () => monaco.editor.setTheme(dark.matches ? 'storyboard-dark' : 'storyboard-light');
     dark.addEventListener('change', theme);
@@ -87,6 +89,7 @@
     return () => {
       for (const d of gone) d.dispose();
       app.editor = undefined;
+      made = undefined;
       editor.dispose();
     };
   }
@@ -102,6 +105,31 @@
         rows.map((r) => ({ message: r.message, severity: monaco.MarkerSeverity[r.level === 'error' ? 'Error' : 'Warning'], startLineNumber: r.line!, endLineNumber: r.line!, startColumn: model.getLineFirstNonWhitespaceColumn(r.line!) || 1, endColumn: model.getLineMaxColumn(r.line!) })),
       );
     }
+  });
+
+  // Where agents are in this file: the code they are about to change or just have, with their name on it.
+  let made = $state.raw<monaco.editor.IStandaloneCodeEditor>();
+  $effect(() => {
+    void app.texts;
+    const here = app.agents.filter((a) => a.busy && a.file === app.active && a.start !== undefined);
+    const model = app.active && made ? app.modelOf(app.active) : undefined;
+    if (!made || !model || !here.length) return;
+    const editor = made;
+    const spots = here.map((a) => ({ a, range: monaco.Range.fromPositions(model.getPositionAt(a.start!), model.getPositionAt(a.end!)) }));
+    const marks = editor.createDecorationsCollection(spots.map(({ a, range }) => ({ range, options: { className: range.isEmpty() ? `agent-caret agent-${a.color}` : `agent-mark agent-${a.color}` } })));
+    const names = spots.map(({ a, range }) => {
+      const el = Object.assign(document.createElement('div'), { className: 'agent-name', textContent: a.name });
+      el.style.background = COLORS[a.color]!;
+      const { ABOVE, BELOW } = monaco.editor.ContentWidgetPositionPreference;
+      return { getId: () => `agent:${a.name}`, getDomNode: () => el, getPosition: () => ({ position: range.getStartPosition(), preference: [ABOVE, BELOW] }) };
+    });
+    for (const n of names) editor.addContentWidget(n);
+    const followed = spots.find(({ a }) => a.name === app.following);
+    if (followed) editor.revealLineInCenterIfOutsideViewport(followed.range.startLineNumber);
+    return () => {
+      marks.clear();
+      for (const n of names) editor.removeContentWidget(n);
+    };
   });
 
   function goBack() {

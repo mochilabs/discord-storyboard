@@ -23,6 +23,21 @@ export interface Report {
   selected?: { file: string; line: number; code: string };
 }
 
+/** What an agent does through MCP, and where, so that people can watch it work. */
+export interface AgentMove {
+  name: string;
+  act: 'look' | 'read' | 'write' | 'add' | 'rename' | 'delete' | 'restore' | 'order' | 'show' | 'emoji' | 'export';
+  file?: string;
+  /** The stretch of the file: what will change, or with `done`, what has. */
+  start?: number;
+  end?: number;
+  done?: boolean;
+}
+/** How long a cursor is on its way, in ms. A change waits for it, so that it is seen to happen where the cursor is. */
+export const TRAVEL = 450;
+/** Who changed something, when it was an agent. */
+export const agentIn = (by: string | undefined): string | undefined => (by?.startsWith('mcp:') ? by.slice(4) : undefined);
+
 export type FromEditor = { type: 'op'; id: number; op: Op }
   | { type: 'report'; report: Report }
   /** Writes the code for the bot into the project folder. */
@@ -33,4 +48,5 @@ export type FromServer =
   | { type: 'done'; id: number; version?: number; links?: Applied['links']; unsure?: Applied['unsure']; folder?: string }
   | { type: 'refused'; id: number; message: string }
   | { type: 'stale'; id: number; file: string; text: string; version: number }
-  | { type: 'show'; screen: string };
+  | { type: 'show'; screen: string }
+  | ({ type: 'agent' } & AgentMove);

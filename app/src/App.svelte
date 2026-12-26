@@ -81,6 +81,7 @@
     e.preventDefault();
     void read(e.dataTransfer.files[0]);
   }}
+  onpointerdowncapture={(e) => (e.target as Element).closest?.('.agent') || (app.following = undefined)}
   onbeforeunload={(e) => app.unsaved.size && !app.connected && e.preventDefault()}
 />
 

@@ -3,6 +3,7 @@
   import { FLOW, SHARED, fileOf } from '../engine/names.ts';
   import { badEmojiName, badId, findRefs } from '../engine/project.ts';
   import { app } from '../state/editor.svelte.ts';
+  import { COLORS, DOING } from './agents.ts';
   import Icon from './Icon.svelte';
   import { openMenu, under, type Item } from './Menu.svelte';
 
@@ -205,6 +206,10 @@
   ];
 </script>
 
+{#snippet agents(file: string)}
+  {#each app.agents.filter((a) => a.file === file) as a (a.name)}<i class="agent" style:background={COLORS[a.color]} title={a.busy ? `${a.name}: ${DOING[a.act]}` : a.name}></i>{/each}
+{/snippet}
+
 {#snippet naming()}
   <div class="naming" role="presentation">
     {#if !app.naming?.id && app.naming?.reason === undefined}
@@ -275,6 +280,7 @@
             onkeydown={() => {}}
           >
             <Icon name={app.screens[id]?.modal ? 'modal' : 'message'} /><span class="name cut id">{id}</span><span class="title cut">{title(id)}</span>
+          {@render agents(fileOf(id))}
             <span class="state">
               {#if app.errors[fileOf(id)]}<b title={app.errors[fileOf(id)]!.message}>멈춤</b>
               {:else if c?.errors.length}<b title={c.errors.join('\n')}>{c.errors.length}</b>
@@ -295,6 +301,7 @@
       {#each [[FLOW, '명령 연결'], [SHARED, '같이 쓰는 값']] as const as [file, about] (file)}
         <div class={['row', { current: app.active === file }]} role="treeitem" aria-level="2" aria-selected={app.active === file} data-row="f:{file}" tabindex={stop === `f:${file}` ? 0 : -1} onclick={() => app.open(file)} ondblclick={() => app.open(file, { keep: true, focus: true })} onkeydown={() => {}}>
           <Icon name="file" /><span class="name id">{file}</span><span class="title cut">{about}</span>
+          {@render agents(file)}
           <span class="state">{#if app.errors[file]}<b title={app.errors[file]!.message}>멈춤</b>{:else if count[file]?.errors.length}<b title={count[file]!.errors.join('\n')}>{count[file]!.errors.length}</b>{/if}</span>
         </div>
       {/each}
@@ -445,6 +452,12 @@
   .row.after::before {
     top: auto;
     bottom: -1px;
+  }
+  .agent {
+    width: 8px;
+    height: 8px;
+    flex: none;
+    border-radius: 50%;
   }
   .state b {
     font-size: 11.5px;

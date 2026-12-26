@@ -5,11 +5,11 @@ import { find, handleOf, insert, move, remove, shape, targetFor, targetForNew, t
 import { readFields, writeField, type Field, type Prop } from '../engine/inspect.ts';
 import { FLOW, SHARED, fileOf, idOf } from '../engine/names.ts';
 import { badId, difference, exportProject, freeId, merge, readImport, type Op, type Project } from '../engine/project.ts';
-import type { FromServer, Report } from '../engine/protocol.ts';
+import { agentIn, type AgentMove, type FromServer, type Report } from '../engine/protocol.ts';
 import type { Command, EmojiIds, Failure, Outcome, ScreenResult } from '../engine/run.ts';
 import { Refusal } from '../engine/source.ts';
 import { newMessage, newModal } from '../engine/starter.ts';
-import { worldOf } from '../engine/world.ts';
+import { unitsAt, worldOf } from '../engine/world.ts';
 import { monaco, setScreenIds } from '../ui/monaco.ts';
 import type { RenderOptions } from '../../../src/index.ts';
 import { boardOf, breaks } from './board.ts';
@@ -27,6 +27,14 @@ export interface Notice {
   /** Stays until it is answered. */
   stay?: boolean;
   action?: { label: string; run: () => void };
+}
+/** Someone working through MCP. */
+export interface Agent extends AgentMove {
+  color: number;
+  /** False a while after the last thing it did. */
+  busy: boolean;
+  /** Goes up with every change it makes. */
+  hits: number;
 }
 /** A component of the picture by its unit, or a new one from the toolbar. */
 export type What = string | { add: Kind };
@@ -81,6 +89,9 @@ class Editor {
   pane = $state<'code' | 'picture'>('code');
   sizes = $state({ list: 232, picture: 0.5 });
   notice = $state.raw<Notice | undefined>();
+  agents = $state.raw<Agent[]>([]);
+  /** The agent whose work the picture and the code go along with. */
+  following = $state<string | undefined>();
   jumping = $state(false);
   problemsOpen = $state(false);
   simulating = $state(false);
@@ -124,6 +135,7 @@ class Editor {
   private sendTimer = 0;
   private reportTimer = 0;
   private noticeTimer = 0;
+  private readonly agentTimers = new Map<string, number[]>();
   private goodShared = '';
   private emojiKey = '';
   private socket?: WebSocket;
@@ -196,7 +208,8 @@ class Editor {
         break;
       case 'write':
         this.takeText(message.file, message.text, message.version);
-        if (message.by === 'claude') this.say({ text: `Claude가 ${message.file} 파일을 고쳤어요.`, action: { label: '보기', run: () => this.open(message.file, { keep: true }) } });
+        // The picture shows it with a cursor.
+        if (agentIn(message.by) && !this.showPicture) this.say({ text: `${agentIn(message.by)}: ${message.file} 파일을 고쳤어요.`, action: { label: '보기', run: () => this.open(message.file, { keep: true }) } });
         break;
       case 'stale': {
         this.answers.delete(message.id);
@@ -216,7 +229,53 @@ class Editor {
         break;
       case 'show':
         this.show(message.screen);
+        break;
+      case 'agent':
+        this.agentMoved(message);
     }
+  }
+
+  // ---- agents ---------------------------------------------------------------------
+
+  private agentMoved({ name, act, file, start, end, done }: AgentMove): void {
+    const old = this.agents.find((a) => a.name === name);
+    const others = this.agents.filter((a) => a !== old);
+    const free = [0, 1, 2, 3, 4, 5].find((c) => !others.some((a) => a.color === c));
+    const now: Agent = { name, act, ...(file ? { file } : {}), ...(start !== undefined && end !== undefined ? { start, end } : {}), color: old?.color ?? free ?? others.length % 6, busy: true, hits: (old?.hits ?? 0) + (done ? 1 : 0) };
+    // Where it already was, so that a new move does not change its place in the row of names.
+    this.agents = old ? this.agents.map((a) => (a === old ? now : a)) : [...others.slice(-7), now];
+    for (const timer of this.agentTimers.get(name) ?? []) clearTimeout(timer);
+    this.agentTimers.set(name, [
+      window.setTimeout(() => (this.agents = this.agents.map((a) => (a.name === name ? { ...a, busy: false } : a))), 3500),
+      window.setTimeout(() => {
+        this.agents = this.agents.filter((a) => a.name !== name);
+        this.agentTimers.delete(name);
+        if (this.following === name) this.following = undefined;
+      }, 60_000),
+    ]);
+    if (this.following === name) this.goAlong();
+  }
+  follow(name: string): void {
+    this.following = this.following === name ? undefined : name;
+    this.goAlong();
+  }
+  /** Opens what the followed agent works on, without taking the focus. */
+  private goAlong(): void {
+    const file = this.agents.find((a) => a.name === this.following)?.file;
+    if (file && file !== this.active) this.open(file);
+  }
+  /** Where an agent is in the picture: components, the best guess first, and the screen or command around them. Nothing while the picture is behind the code. */
+  placeOf({ file, start, end }: Agent): { units: string[]; node?: string } | undefined {
+    const source = file && this.texts[file];
+    if (!file || source === undefined) return { units: [] };
+    if (file === FLOW) {
+      const near = source.slice(source.lastIndexOf('\n', (start ?? 0) - 1) + 1, Math.max(end ?? 0, (start ?? 0) + 1) + 80);
+      const command = (start !== undefined && this.commands.find((c) => near.includes(`'${c.name}'`))) || this.commands[0];
+      return { units: [], ...(command ? { node: command.name } : {}) };
+    }
+    const id = idOf(file);
+    if (id && this.screens[id]?.source !== source && !this.errors[file]) return undefined;
+    return { units: start === undefined || end === undefined ? [] : unitsAt(this.world, file, { start, end }), ...(id ? { node: id } : {}) };
   }
 
   private ask(op: Op | { type: 'export' }): Promise<{ links?: number; unsure?: number; version?: number; folder?: string }> {
@@ -252,7 +311,8 @@ class Editor {
       this.emojiKey = emojiKey;
       void this.runAll();
     } else for (const id of come) void this.run(fileOf(id));
-    if (by === 'claude' && (come.length || gone.length) && !renamed) this.say({ text: come.length ? `Claude가 ${come.join(', ')} 화면을 만들었어요.` : `Claude가 ${gone.join(', ')} 화면을 지웠어요.` });
+    const agent = agentIn(by);
+    if (agent && (come.length || gone.length) && !renamed) this.say({ text: come.length ? `${agent}: ${come.join(', ')} 화면을 만들었어요.` : `${agent}: ${gone.join(', ')} 화면을 지웠어요.` });
   }
 
   /** Text from elsewhere. What was typed here and is not there yet is kept, side by side when it can be. */
@@ -372,6 +432,7 @@ class Editor {
     if (!this.own) this.followAnchor(file, before);
     if (this.models.get(file)!.getValue() !== this.bases.get(file)?.text) this.unsaved = new Set([...this.unsaved, file]);
     if (!this.quiet) {
+      this.following = undefined;
       this.edited.set(file, performance.now());
       this.keep(file);
       this.soon();

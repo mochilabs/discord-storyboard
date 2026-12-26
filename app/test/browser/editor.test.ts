@@ -699,3 +699,50 @@ test('a form with several outcomes asks which, where it can be seen', async () =
   await sim.getByText('대기열이 비어 있어요.').waitFor();
   clean();
 });
+
+/** Calls an MCP tool the way an agent does. */
+async function tool(name: string, args: object): Promise<string> {
+  const res = await fetch(`http://localhost:${PORT}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  });
+  const body = await res.text();
+  return JSON.parse(body.startsWith('{') ? body : /^data: (.*)$/m.exec(body)![1]!).result.content[0].text;
+}
+
+test('agents are seen at work, each with its own cursor, and can be followed', async () => {
+  await page.getByRole('button', { name: '한눈에 맞추기' }).click();
+  const cursor = (name: string) => picture().locator('.agent-cursor', { hasText: name });
+  const on = async (name: string, id: string, text: string) => {
+    const [c, b] = [(await cursor(name).locator('svg').boundingBox())!, (await inNode(id, text).boundingBox())!];
+    return c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
+  };
+  const [first, second] = [
+    tool('edit_file', { file: 'screens/queue.ts', old_text: "setLabel('비우기')", new_text: "setLabel('모두 비우기')" }),
+    tool('edit_file', { file: 'screens/picked.ts', old_text: "setLabel('빼기')", new_text: "setLabel('대기열에서 빼기')", agent: '디자이너' }),
+  ];
+  assert.match(await first, /No problems/);
+  assert.match(await second, /No problems/);
+  await until('on their buttons', async () => (await on('Claude', 'queue', '모두 비우기')) && (await on('디자이너', 'picked', '대기열에서 빼기')));
+  // The file that is open shows the name in the code too.
+  await until('in the code', async () => (await page.locator('.agent-name').allInnerTexts()).join() === 'Claude');
+  // A redrawn or resized picture leaves the cursor on its button.
+  await page.getByRole('button', { name: '크게' }).click();
+  await until('after zooming', () => on('Claude', 'queue', '모두 비우기'));
+
+  await page.getByRole('button', { name: '디자이너' }).click();
+  await until('opened', () => state("app.active === 'screens/picked.ts'"));
+  await tool('add_screen', { id: 'help', title: '도움말', agent: '디자이너' });
+  await until('along', () => state("app.active === 'screens/help.ts'"));
+  await until('in view', async () => {
+    const [n, f] = [(await node('help').boundingBox())!, (await page.locator('iframe').boundingBox())!];
+    return n.y >= f.y && n.y + n.height <= f.y + f.height;
+  });
+  // Any click of one's own ends it.
+  await row('queue').click();
+  await tool('read_file', { file: 'screens/add.ts', agent: '디자이너' });
+  await until('over there', () => state("app.agents.some((a) => a.file === 'screens/add.ts')"));
+  assert.equal(await state('app.active'), 'screens/queue.ts');
+  clean();
+});
