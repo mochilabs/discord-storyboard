@@ -9,7 +9,7 @@ For agents that design a Discord bot's screens and flow through the `storyboard`
 ## 1. Setup
 
 - The tools are named `mcp__storyboard__*`. If they are missing, ask the user to run `npm run dev` in `app/` and start a new session.
-- An editor window must have the project open at `http://localhost:5190/?project=<name>`. The editor is what runs the code, finds problems and draws pictures. If an answer says `No editor is open`, ask the user to open it. Changes are still saved meanwhile, but unchecked.
+- The server runs the code, finds problems and draws each screen by itself, so no editor window has to be open. The user can watch at `http://localhost:5190/?project=<name>`. Only the picture of a whole flow needs that window.
 - Pass `project` in every call. Get the exact name from `get_project`.
 - When several agents work at once, each passes its own `agent` name (up to 24 characters). The user sees a cursor with that name.
 
@@ -39,13 +39,13 @@ Screen IDs start with a letter, use letters, digits, `-` and `_`, and are at mos
 
 | Task | Tool | Rules |
 |---|---|---|
-| See the state | `get_project` | Lists `screens`, `emojis`, `deleted`, `problems`, `flow`. `user.screen` is what the user is looking at, so it is what they mean by "this". If `upToDate` is `false`, call again before trusting `problems` |
+| See the state | `get_project` | Lists `screens`, `emojis`, `deleted`, `problems`, `flow`. `user.screen` is what the user is looking at, so it is what they mean by "this". It is there only while they have the project open (`editorOpen`) |
 | Make a project | `create_project` | `example: true` adds four example screens. Leave it out for a real bot |
 | Read a file | `read_file` | The last line is the `version` that `write_file` needs |
 | Add a screen | `add_screen` | Pass complete `code`. The title is inside the code; the `title` and `kind` arguments only matter when `code` is left out. `after` places it below another screen |
 | Change part of a file | `edit_file` | Default for changes. `old_text` must occur exactly once, so include enough around it |
 | Replace a whole file | `write_file` | Needs the current `version`. If refused, the file has changed: merge with the text in the answer and retry |
-| See a picture | `see_screen` | `id` for one screen; add `phone: true` for phone width, `menus: true` to open select menus. `command: "/name"` for one command's flow. Only `project` for the whole flow |
+| See a picture | `see_screen` | `id` for one screen; add `phone: true` for phone width, `menus: true` to open select menus. `command: "/name"` for one command's flow, only `project` for the whole flow: these two need the project open in the editor |
 | Rename a screen | `rename_screen` | Links written as literals follow. Links computed in code do not |
 | Delete, bring back | `delete_screen`, `restore_screen` | Links to a deleted screen remain and become problems: fix them too |
 | Sort the list | `order_screens` | Screens you leave out keep their order after the listed ones |
@@ -61,8 +61,10 @@ Screen IDs start with a letter, use letters, digits, `-` and `_`, and are at mos
 | `Problems now:` | Fix them before the next screen |
 | `Linked to, but not made yet: …` | Expected while building. Must be gone at the end |
 | `Other files have problems of their own: …` | Leave files that belong to another agent alone |
-| `The editor has not finished running this version yet` | Call `get_project` again |
-| `No editor is open`, or `The editor did not answer in time` | Ask the user to open the project or bring its window to the front |
+| `The code of this screen stops with an error` | The picture is from before the error. Fix the code, then look again |
+| `… pictures from the web … are gray here` | The address could not be read. Check that it is a public `https` link to an image |
+| `This computer has no Korean font` | Boxes in place of Korean text are only in your picture. Tell the user once and go on |
+| `The picture of the whole flow needs the project open`, or `The editor did not answer in time` | Ask the user to open the project or bring its window to the front. Or follow the flow by the `links` in `get_project` |
 
 Problem messages are in Korean. The common ones:
 
@@ -311,10 +313,10 @@ export default screen('비우기 확인', new ContainerBuilder()
 
 ## 10. Definition of done
 
-- [ ] `get_project` shows `upToDate: true` and an empty `problems` list.
+- [ ] `get_project` shows an empty `problems` list.
 - [ ] Every planned screen is in `screens`.
-- [ ] You have seen **every** screen with `see_screen`: with `phone` if it has long text, with `menus` if it has a select menu. Two open menus overlapping in the picture is normal.
-- [ ] You have followed the whole flow with `see_screen` and only `project`, from each entry point to its ends.
+- [ ] You have seen **every** screen with `see_screen`: with `phone` if it has long text, with `menus` if it has a select menu.
+- [ ] You have followed the whole flow from each entry point to its ends, with `see_screen` and only `project`, or by the `links` in `get_project` when no editor window is open.
 - [ ] No modal leads to a modal, and screens that edit the same message agree on `ephemeral`.
 - [ ] Each screen has at most one `Primary`, and each `Danger` goes through a confirmation.
 - [ ] Emoji names are literals, and numbers agree across screens.
