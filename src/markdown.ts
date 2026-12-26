@@ -106,6 +106,8 @@ function blocks(text: string, ctx: Context): string {
       out.push(`<blockquote>${blocks(quoted.join('\n'), ctx)}</blockquote>`);
       continue;
     }
+    // Two digits need more room, and the numbers above them line up with it.
+    const wide = lines.some((l) => /^ *\d{2,}\. /.test(l));
     const head = line.match(/^(#{1,3}) +(.+)$/);
     const sub = line.match(/^-# +(.+)$/);
     const item = line.match(/^( *)([-*]|\d+\.) +(.*)$/);
@@ -114,7 +116,7 @@ function blocks(text: string, ctx: Context): string {
     else if (item) {
       const depth = Math.min(2, Math.ceil(item[1]!.length / 2));
       const marker = /\d/.test(item[2]!) ? item[2]! : depth ? '◦' : '•';
-      out.push(`<div class="li d${depth}"><span class="marker">${marker}</span>${inline(item[3]!, ctx)}</div>`);
+      out.push(`<div class="li d${depth}${wide && /\d/.test(marker) ? ' wide' : ''}"><span class="marker">${marker}</span>${inline(item[3]!, ctx)}</div>`);
     } else out.push(line.trim() ? `<div>${inline(line, ctx)}</div>` : '<div class="gap"></div>');
   }
   return out.join('');

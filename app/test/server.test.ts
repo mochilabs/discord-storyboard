@@ -6,16 +6,19 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { WebSocket } from 'ws';
-import { Hub } from '../server/hub.ts';
+import { Projects } from '../server/projects.ts';
 import { Store } from '../server/store.ts';
+import { exportProject } from '../src/engine/project.ts';
 import type { FromEditor, FromServer } from '../src/engine/protocol.ts';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)]);
 const dir = mkdtempSync(path.join(tmpdir(), 'storyboard-'));
-const store = new Store(dir);
-const hub = new Hub(store);
-const server = createServer((req, res) => void (hub.handle(req, res) || res.writeHead(404).end()));
-server.on('upgrade', (req, socket, head) => void (hub.upgrade(req, socket, head) || socket.destroy()));
+new Store(dir);
+const projects = new Projects(dir);
+const PROJECT = projects.only!;
+const { store } = projects.hub(PROJECT)!;
+const server = createServer((req, res) => void (projects.handle(req, res) || res.writeHead(404).end()));
+server.on('upgrade', (req, socket, head) => void (projects.upgrade(req, socket, head) || socket.destroy()));
 let base = '';
 const open: WebSocket[] = [];
 
@@ -25,6 +28,7 @@ before(async () => {
 });
 after(() => {
   for (const socket of open) socket.terminate();
+  projects.stop();
   server.closeAllConnections();
   server.close();
   rmSync(dir, { recursive: true, force: true });
@@ -32,7 +36,7 @@ after(() => {
 
 /** An editor: sends messages, and waits for one that fits. */
 async function editor() {
-  const socket = new WebSocket(`ws://${base}/sync`, { origin: `http://${base}` });
+  const socket = new WebSocket(`ws://${base}/sync?project=${PROJECT}`, { origin: `http://${base}` });
   open.push(socket);
   const got: FromServer[] = [];
   let wake = () => {};
@@ -54,7 +58,7 @@ const tool = async (name: string, args: object = {}) => {
   const res = await fetch(`http://${base}/mcp`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { project: PROJECT, ...args } } }),
   });
   const body = await res.text();
   const message = JSON.parse(body.startsWith('{') ? body : /^data: (.*)$/m.exec(body)![1]!);
@@ -94,9 +98,9 @@ test('websites and other pages cannot reach the project', { timeout: 5000 }, asy
 });
 
 test('emoji are checked by what is in the file, not by its name', { timeout: 5000 }, async () => {
-  const upload = (name: string, body: Buffer) => fetch(`http://${base}/api/emoji?name=${encodeURIComponent(name)}`, { method: 'POST', body: new Uint8Array(body) });
+  const upload = (name: string, body: Buffer) => fetch(`http://${base}/api/emoji?project=${PROJECT}&name=${encodeURIComponent(name)}`, { method: 'POST', body: new Uint8Array(body) });
   assert.equal((await upload('heart', PNG)).status, 200);
-  const shown = await fetch(`http://${base}/emojis/heart`);
+  const shown = await fetch(`http://${base}/emojis/${PROJECT}/heart`);
   assert.deepEqual([shown.status, shown.headers.get('content-type')], [200, 'image/png']);
   for (const [name, body, why] of [
     ['heart', PNG, /이미 있어요/],
@@ -229,4 +233,80 @@ test('a new emoji never takes the picture of a renamed one', () => {
   store.addEmoji('heart', Buffer.concat([PNG, Buffer.from([1])]), 'test');
   assert.notEqual(store.project.emojis.old!.file, store.project.emojis.heart!.file);
   assert.deepEqual(readFileSync(path.join(dir, 'emojis', store.project.emojis.old!.file)), PNG);
+});
+
+test('projects are made, renamed, deleted and brought back, each in a folder of its own', { timeout: 10000 }, async () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'storyboard-home-'));
+  const old = path.join(home, '..', `${path.basename(home)}-workspace`);
+  new Store(old);
+  const all = new Projects(home, { elsewhere: [old] });
+  const web = createServer((req, res) => void (all.handle(req, res) || res.writeHead(404).end()));
+  web.on('upgrade', (req, socket, head) => void (all.upgrade(req, socket, head) || socket.destroy()));
+  await new Promise<void>((done) => web.listen(0, '127.0.0.1', done));
+  const at = `127.0.0.1:${(web.address() as AddressInfo).port}`;
+  const ask = async (what: string, query: Record<string, string>, body?: string) => {
+    const res = await fetch(`http://${at}/api/projects/${what}?${new URLSearchParams(query)}`, { method: 'POST', ...(body === undefined ? {} : { body }) });
+    return { status: res.status, ...(await res.json()) };
+  };
+  const names = async () => (await (await fetch(`http://${at}/api/projects`)).json()).projects.map((p: any) => p.name).sort();
+  const first = (project: string) =>
+    new Promise<any>((resolve) => {
+      const socket = new WebSocket(`ws://${at}/sync?project=${encodeURIComponent(project)}`);
+      open.push(socket);
+      socket.on('message', (raw) => resolve({ ...JSON.parse(String(raw)), socket }));
+      socket.on('close', (code) => resolve({ code }));
+    });
+  try {
+    assert.deepEqual(await names(), [path.basename(old)]);
+    assert.equal((await ask('create', { name: '음악봇' })).name, '음악봇');
+    assert.equal((await ask('create', { name: '빈 봇', from: 'blank' })).name, '빈 봇');
+    assert.deepEqual([(await first('음악봇')).project.order.length, (await first('빈 봇')).project.order.length, (await first('없음')).code], [4, 0, 4404]);
+    for (const [name, why] of [['음악봇', /이미 있어요/], ['../밖', /쓸 수 없어요/], ['.deleted', /점이나/], ['', /적어 주세요/], ['CON', /윈도우/]] as const) {
+      const res = await ask('create', { name });
+      assert.equal(res.status, 400);
+      assert.match(res.message, why);
+    }
+    // A window of a renamed project is told where it went, and a change after that lands in the new folder.
+    const { socket } = await first('음악봇');
+    const moved = new Promise<any>((resolve) => socket.on('message', (raw: Buffer) => resolve(JSON.parse(String(raw)))));
+    assert.equal((await ask('rename', { name: '음악봇', to: '노래봇' })).name, '노래봇');
+    assert.deepEqual(await moved, { type: 'moved', to: '노래봇' });
+    all.hub('노래봇')!.store.change({ type: 'write', file: 'shared.ts', text: '// new\n' }, 'test');
+    assert.equal(readFileSync(path.join(home, '노래봇', 'shared.ts'), 'utf8'), '// new\n');
+    assert.ok(!existsSync(path.join(home, '음악봇')));
+    // The one from before there could be several moves in once it gets a name.
+    await ask('rename', { name: path.basename(old), to: '옛날 봇' });
+    assert.ok(existsSync(path.join(home, '옛날 봇', 'flow.ts')) && !existsSync(old));
+
+    const { kept } = await ask('delete', { name: '노래봇' });
+    assert.deepEqual(await names(), ['빈 봇', '옛날 봇']);
+    assert.equal((await ask('restore', { name: `../${kept}` })).name, '노래봇');
+    assert.equal(all.hub('노래봇')!.store.project.files['shared.ts'], '// new\n');
+
+    // A file brings its emoji, and never lands on a project that is there.
+    const { store: from } = all.hub('노래봇')!;
+    from.addEmoji('heart', PNG, 'test');
+    from.change({ type: 'emoji-id', name: 'heart', id: '123456789012345678' }, 'test');
+    const file = exportProject(from.project, { heart: PNG.toString('base64') });
+    assert.equal((await ask('receive', { name: '노래봇' }, file)).name, '노래봇 2');
+    const got = all.hub('노래봇 2')!.store;
+    assert.deepEqual([got.project.files, got.project.order, got.project.emojis.heart!.id], [from.project.files, from.project.order, '123456789012345678']);
+    assert.deepEqual(readFileSync(got.emojiFile('heart')!.path), PNG);
+    assert.match((await ask('receive', { name: 'x' }, 'nope')).message, /프로젝트 파일이 아니에요/);
+    assert.deepEqual(await names(), ['노래봇', '노래봇 2', '빈 봇', '옛날 봇']);
+    assert.equal((await fetch(`http://${at}/api/projects/delete?name=x`, { method: 'POST', headers: { origin: 'https://evil.example' } })).status, 403);
+  } finally {
+    all.stop();
+    web.closeAllConnections();
+    web.close();
+    for (const d of [home, old]) rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('an agent works on the project that is open, and has to say which when there are several', { timeout: 10000 }, async () => {
+  const project = JSON.parse((await tool('get_project', { project: undefined })).text);
+  assert.deepEqual([project.project, project.otherProjects], [PROJECT, []]);
+  const wrong = await tool('read_file', { project: 'nope', file: 'flow.ts' });
+  assert.ok(wrong.isError);
+  assert.match(wrong.text, new RegExp(`No project nope. Projects: ${PROJECT}`));
 });

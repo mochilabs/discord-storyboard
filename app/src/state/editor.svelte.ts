@@ -4,8 +4,8 @@ import { bundle, reachable, zip } from '../engine/bundle.ts';
 import { find, handleOf, insert, move, remove, shape, targetFor, targetForNew, typeOfKind, type Change, type Kind, type Part, type Target, type World } from '../engine/change.ts';
 import { readFields, writeField, type Field, type Prop } from '../engine/inspect.ts';
 import { FLOW, SHARED, fileOf, idOf } from '../engine/names.ts';
-import { badId, difference, exportProject, freeId, merge, readImport, type Op, type Project } from '../engine/project.ts';
-import { agentIn, type AgentMove, type FromServer, type Report } from '../engine/protocol.ts';
+import { badId, difference, EXTENSION, exportProject, freeId, merge, type Op, type Project } from '../engine/project.ts';
+import { agentIn, GONE, type AgentMove, type FromServer, type Report } from '../engine/protocol.ts';
 import type { Command, EmojiIds, Failure, Outcome, ScreenResult } from '../engine/run.ts';
 import { Refusal } from '../engine/source.ts';
 import { newMessage, newModal } from '../engine/starter.ts';
@@ -14,6 +14,7 @@ import { monaco, setScreenIds } from '../ui/monaco.ts';
 import type { RenderOptions } from '../../../src/index.ts';
 import { boardOf, breaks } from './board.ts';
 import { Runner } from './runner.ts';
+import { addressOf, ask as request, emojiUrl, PROJECT } from './where.ts';
 
 type Model = monaco.editor.ITextModel;
 export interface Tab {
@@ -49,8 +50,8 @@ interface Group {
   undo: () => void;
 }
 
-const UI = 'storyboard:ui';
-const LAST_GOOD = 'storyboard:drawn';
+const UI = `storyboard:ui:${PROJECT}`;
+const LAST_GOOD = `storyboard:drawn:${PROJECT}`;
 const EMPTY: Project = { order: [], files: {}, trash: [], emojis: {} };
 
 const saved = (key: string): any => {
@@ -106,7 +107,7 @@ class Editor {
     lang: 'ko',
     app: { name: '내 봇' },
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    emoji: (e) => (e.name && Object.hasOwn(this.project.emojis, e.name) ? `${location.origin}/emojis/${e.name}` : undefined),
+    emoji: (e) => (e.name && Object.hasOwn(this.project.emojis, e.name) ? emojiUrl(e.name) : undefined),
   });
   board = $derived(
     boardOf(
@@ -188,10 +189,11 @@ class Editor {
   // ---- the server ---------------------------------------------------------------
 
   private connect(): void {
-    const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/sync`);
+    const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/sync?project=${encodeURIComponent(PROJECT)}`);
     this.socket = socket;
     socket.onmessage = ({ data }) => this.receive(JSON.parse(data));
-    socket.onclose = () => {
+    socket.onclose = ({ code }) => {
+      if (code === GONE) return location.replace(`/?gone=${encodeURIComponent(PROJECT)}`);
       this.connected = false;
       this.sending.clear();
       for (const { no } of this.answers.values()) no(new Refusal('서버와 끊겨서 바꾸지 못했어요. 다시 이어지면 한 번 더 해 주세요.'));
@@ -229,6 +231,11 @@ class Editor {
         break;
       case 'show':
         this.show(message.screen);
+        break;
+      case 'moved':
+        if (message.to === undefined) break;
+        this.socket!.onclose = null;
+        location.replace(addressOf(message.to));
         break;
       case 'agent':
         this.agentMoved(message);
@@ -763,8 +770,7 @@ class Editor {
   // ---- emoji and files
 
   async addEmoji(name: string, file: File): Promise<void> {
-    const res = await fetch(`/api/emoji?name=${encodeURIComponent(name)}`, { method: 'POST', body: file });
-    if (!res.ok) throw new Refusal((await res.json().catch(() => ({}))).message ?? '이모지를 저장하지 못했어요.');
+    await request('emoji', { project: PROJECT, name }, file);
   }
   emojiOp(op: Extract<Op, { type: `emoji-${string}` }>): Promise<unknown> {
     return this.ask(op);
@@ -789,7 +795,7 @@ class Editor {
     const { files, emojis } = bundle(name, project, this.commands, this.screens);
     const all: Record<string, string | Uint8Array> = { ...files };
     for (const e of emojis) {
-      const res = await fetch(`/emojis/${e}`);
+      const res = await fetch(emojiUrl(e));
       if (!res.ok) throw new Refusal(`${e} 이모지 그림을 읽지 못했어요.`);
       all[`emojis/${project.emojis[e]!.file}`] = new Uint8Array(await res.arrayBuffer());
     }
@@ -811,19 +817,21 @@ class Editor {
     const { folder } = await this.ask({ type: 'export' });
     this.say({ text: `봇 코드를 저장했어요: ${folder}` });
   }
-  exportFile(): void {
-    this.download(`storyboard-${new Date().toLocaleDateString('sv')}.json`, new Blob([exportProject({ ...this.project, files: this.texts })], { type: 'application/json' }));
+  /** The whole project as one file, emoji and all, to keep or to send to someone. */
+  async exportFile(): Promise<void> {
+    const pictures: Record<string, string> = {};
+    for (const e of Object.keys(this.project.emojis)) {
+      const res = await fetch(emojiUrl(e));
+      if (res.ok) pictures[e] = btoa(Array.from(new Uint8Array(await res.arrayBuffer()), (byte) => String.fromCharCode(byte)).join(''));
+    }
+    this.download(`${PROJECT}${EXTENSION}`, new Blob([exportProject({ ...this.project, files: this.texts }, pictures)], { type: 'application/octet-stream' }));
   }
-  async importFile(file: File): Promise<void> {
-    const next = readImport(await file.text());
-    const was: Project = { ...this.project, files: this.texts };
-    await this.ask({ type: 'import', project: next });
-    this.undoable(`화면 ${next.order.length}개를 가져왔어요. 이전 작업은 프로젝트 폴더의 .before에 있어요.`, () => {
-      // Going back would take along everything written since.
-      const changed = Object.keys({ ...next.files, ...this.texts }).filter((file) => next.files[file] !== this.texts[file]);
-      if (changed.length) throw new Refusal(`가져온 뒤에 ${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ' 등' : ''} 파일이 바뀌어서 되돌리지 않았어요. 이전 작업은 프로젝트 폴더의 .before에 있어요.`);
-      return this.ask({ type: 'import', project: was });
-    });
+  /** Goes to another project, or to the list, once everything typed here is safe. */
+  async leave(project?: string): Promise<void> {
+    this.send();
+    for (let i = 0; i < 40 && this.unsaved.size; i++) await new Promise((r) => setTimeout(r, 50));
+    if (this.unsaved.size) throw new Refusal('아직 저장하지 못한 코드가 있어서 닫지 않았어요. 서버와 이어지면 다시 해 주세요.');
+    location.href = addressOf(project);
   }
 
   // ---- the picture ---------------------------------------------------------------------------

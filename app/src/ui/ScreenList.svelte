@@ -3,6 +3,7 @@
   import { FLOW, SHARED, fileOf } from '../engine/names.ts';
   import { badEmojiName, badId, findRefs } from '../engine/project.ts';
   import { app } from '../state/editor.svelte.ts';
+  import { emojiUrl } from '../state/where.ts';
   import { COLORS, DOING } from './agents.ts';
   import Icon from './Icon.svelte';
   import { openMenu, under, type Item } from './Menu.svelte';
@@ -323,7 +324,7 @@
       {#if emojiId}
         <div class="emoji-id naming">
           <div class="pair">
-            <img src="/emojis/{emojiId.name}" alt="" />
+            <img src={emojiUrl(emojiId.name)} alt="" />
             <input class="field id" aria-label="{emojiId.name} 이모지의 디스코드 ID" placeholder="디스코드 ID (숫자)" inputmode="numeric" bind:value={emojiId.id} onkeydown={(e) => (e.stopPropagation(), e.key === 'Enter' && saveEmojiId(), e.key === 'Escape' && (emojiId = undefined))} />
             <button class="btn main" onclick={saveEmojiId}>저장</button>
           </div>
@@ -332,7 +333,7 @@
       {#if Object.keys(app.project.emojis).length}
         <div class="emojis" role="group" aria-label="이모지">
           {#each Object.keys(app.project.emojis) as e (e)}
-            <button title="{e}{app.project.emojis[e]!.id ? '' : '\n디스코드 ID가 아직 없어요.'}" aria-label={e} onclick={(ev) => openMenu(under(ev.currentTarget), emojiMenu(e))}><img src="/emojis/{e}" alt="" draggable="false" /></button>
+            <button title="{e}{app.project.emojis[e]!.id ? '' : '\n디스코드 ID가 아직 없어요.'}" aria-label={e} onclick={(ev) => openMenu(under(ev.currentTarget), emojiMenu(e))}><img src={emojiUrl(e)} alt="" draggable="false" /></button>
           {/each}
         </div>
       {:else if !emojiAsk}<p class="none">올린 이모지가 없어요.</p>{/if}

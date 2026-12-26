@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { apply, badId, exportProject, findRefs, merge, readImport, renameRefs, type Project } from '../src/engine/project.ts';
+import { apply, badId, badProjectName, exportProject, findRefs, freeProjectName, merge, readImport, renameRefs, type Project } from '../src/engine/project.ts';
 import { starter } from '../src/engine/starter.ts';
 
 const refs = (p: Project, id: string) => Object.values(p.files).flatMap((s) => findRefs(s).refs).filter((r) => r.id === id).length;
@@ -60,7 +60,7 @@ test('an export comes back the same, and a bad file changes nothing', () => {
     change(copy);
     return () => readImport(JSON.stringify(copy));
   };
-  assert.throws(() => readImport('{'), /JSON/);
+  assert.throws(() => readImport('{'), /프로젝트 파일이 아니에요/);
   assert.throws(bad((d) => (d.format = 'x')), /내보낸 파일이 아니/);
   assert.throws(bad((d) => (d.v = 2)), /새로운 버전/);
   assert.throws(bad((d) => d.order.push('../../etc')), /이름은 글자로/);
@@ -80,10 +80,7 @@ test('changes to different lines of one file are both kept', () => {
   assert.equal(merge('a', 'b', 'a'), 'b');
 });
 
-test('an import keeps what was deleted, and an older copy of a deleted screen can be chosen', () => {
-  const gone = apply(starter(), { type: 'delete', id: 'empty' }).project;
-  assert.deepEqual(apply(gone, { type: 'import', project: starter() }).project.trash, gone.trash);
-  assert.equal(apply(gone, { type: 'import', project: gone }).project.trash.length, 1);
+test('an older copy of a deleted screen can be chosen', () => {
   const trash = [
     { id: 'zz', text: 'old', index: 0, at: 1 },
     { id: 'zz', text: 'new', index: 0, at: 2 },
@@ -91,4 +88,10 @@ test('an import keeps what was deleted, and an older copy of a deleted screen ca
   const two = { ...starter(), trash };
   assert.equal(apply(two, { type: 'restore', id: 'zz', at: 1 }).project.files['screens/zz.ts'], 'old');
   assert.equal(apply(two, { type: 'restore', id: 'zz' }).project.files['screens/zz.ts'], 'new');
+});
+
+test('a project file finds a free name, whatever it is called', () => {
+  assert.equal(freeProjectName('음악봇', []), '음악봇');
+  assert.equal(freeProjectName('음악봇', ['음악봇', '음악봇 2']), '음악봇 3');
+  for (const odd of ['', '../..', 'a/b:c', '.hidden', 'x'.repeat(90), 'CON', 'end. ']) assert.equal(badProjectName(freeProjectName(odd, []), []), undefined, odd);
 });
