@@ -21,7 +21,7 @@ A screen: export default screen('Title', builder or [builders], { ephemeral?: tr
 .to('screenId', 'when?') on a button, menu, option or modal says where it leads. command('/name', 'screenId', 'when?') in flow.ts is an entry point.
 emoji('name') from 'discord-storyboard' writes an uploaded custom emoji.
 Screens may import only 'discord.js', 'discord-storyboard' and '../shared'.
-Every change shows up in the user's editor as you make it and is saved to disk. New components appear there one after another, with your cursor on each. Changes answer with the problems the editor found after running the code.
+Every change shows up in the user's editor as you make it and is saved to disk. New components appear there one after another, with your cursor on each. Changes answer with the problems found after running the code. All of this works whether or not the user has the editor open.
 The user sees a cursor with your name move to what you read and change. When several agents work at once, each passes its own agent name.`;
 
 const EMPTY = 'The code is empty, so nothing was changed. If it came from a file, check that the file was written.';
@@ -29,12 +29,10 @@ const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: typ
 
 /** What the change did to the project. `file` is the one it was about: others may be in the middle of theirs. */
 async function outcome(hub: Hub, said: string, file?: string) {
-  const seen = await hub.report();
-  if (!seen) return text(`${said}\nNo editor is open, so the code has not been run. Ask the user to open the editor to see problems.`);
-  if (!seen.current) return text(`${said}\nThe editor has not finished running this version yet. Call get_project to check again.`);
+  const found = await hub.mind.look();
   // While screens are being made, most of what is wrong is that others are not there yet. One line says so.
-  const missing = [...new Set(seen.report.problems.flatMap((p) => p.missing ?? []))];
-  const all = seen.report.problems.filter((p) => !p.missing);
+  const missing = [...new Set(found.problems.flatMap((p) => p.missing ?? []))];
+  const all = found.problems.filter((p) => !p.missing);
   // A change to what every screen uses can break any of them.
   const mine = (p: { file: string }) => !file?.startsWith('screens/') || p.file === file;
   const problems = all.filter(mine);
@@ -144,22 +142,22 @@ function build(projects: Projects): McpServer {
       if (!hub) return fail(`No project ${name}. Projects: ${names.join(', ') || 'none'}`);
       const { store } = hub;
       void hub.agent({ name: named(who), act: 'look' });
-      const seen = await hub.report();
+      const { screens, problems } = await hub.mind.look();
+      const { current, selected } = hub.view;
       const { project: now } = store;
       return text({
         project: name,
         otherProjects: names.filter((n) => n !== name),
         folder: store.dir,
         editorOpen: hub.editors > 0,
-        upToDate: seen?.current ?? false,
         screens: now.order.map((s) => {
-          const found = seen?.report.screens[s];
+          const found = screens[s];
           return { id: s, file: fileOf(s), ...(found ? { title: found.title, kind: found.modal ? 'modal' : 'message', links: found.links, ...(found.stopped ? { stopped: true } : {}) } : {}) };
         }),
         emojis: Object.keys(now.emojis),
         deleted: now.trash.map((d) => d.id),
-        problems: seen?.report.problems ?? [],
-        user: { screen: seen?.report.current, selected: seen?.report.selected },
+        problems,
+        user: { screen: current, selected },
         flow: now.files['flow.ts'],
       });
     },
@@ -169,7 +167,7 @@ function build(projects: Projects): McpServer {
     { description: 'Makes a new project. The user opens it from the list in the editor.', inputSchema: z.object({ name: z.string(), example: z.boolean().default(false).describe('Start with four example screens instead of none') }) },
     async ({ name, example }) => {
       try {
-        return text(`Made ${projects.create(name.normalize('NFC').trim(), example ? 'example' : 'blank')}. The user has to open it at /?project=${encodeURIComponent(name.normalize('NFC').trim())} before you can see problems.`);
+        return text(`Made ${projects.create(name.normalize('NFC').trim(), example ? 'example' : 'blank')}. The user can open it at /?project=${encodeURIComponent(name.normalize('NFC').trim())} to watch.`);
       } catch (error) {
         return refused(error);
       }
@@ -188,7 +186,7 @@ function build(projects: Projects): McpServer {
   server.registerTool(
     'see_screen',
     {
-      description: "Shows you a picture of one screen as the editor draws it. Look at every screen you make or change. Without id it is the whole flow, to follow the lines; its text is small.",
+      description: "Shows you a picture of one screen. Look at every screen you make or change. Without id it is the whole flow, to follow the lines; its text is small, and it needs the project open in the editor.",
       inputSchema: z.object({
         project,
         id: z.string().optional().describe('Screen ID, such as queue. Leave it out for the flow'),
@@ -203,18 +201,24 @@ function build(projects: Projects): McpServer {
       const { order } = hub.store.project;
       if (screen !== undefined && !order.includes(screen)) return fail(`No screen ${screen}. Screens: ${order.join(', ') || 'none'}`);
       void hub.agent({ name: named(who), act: 'see', ...(screen ? { file: fileOf(screen) } : {}) });
-      const seen = await hub.report();
       const how = { ...(command ? { command } : {}), ...(phone ? { phone } : {}), ...(menus ? { menus } : {}) };
-      const { shot, why } = await hub.shoot({ ...(screen ? { screen } : {}), ...how });
-      if (!shot) return fail(why ?? 'The picture could not be made.');
+      let shot: { png: Buffer; width: number; height: number; missed: number } | undefined;
+      if (screen) {
+        shot = await hub.picture(screen, how);
+        if (!shot) return fail(`${screen} has never been drawn: ${hub.mind.errors[fileOf(screen)]?.message ?? 'its code did not run'}`);
+      } else {
+        const drawn = await hub.shootFlow(command);
+        if (!drawn.shot) return fail(drawn.why ?? 'The picture could not be made.');
+        shot = { ...drawn.shot, png: Buffer.from(drawn.shot.png, 'base64') };
+      }
       void hub.agent({ name: named(who), act: 'see', ...(screen ? { file: fileOf(screen) } : {}), done: true, shot: { id: hub.keep(shot.png), width: shot.width, height: shot.height, ...how } });
       const said = [
         screen ? `${screen}${phone ? ', as on a phone' : ''}` : `The flow${command ? ` of ${command}` : ''}`,
-        ...(seen?.current ? [] : ['The editor has not finished running the newest code, so this may be the version before it.']),
-        ...(screen && seen?.report.screens[screen]?.stopped ? ['The code of this screen stops with an error. This is how it looked before that.'] : []),
-        ...(shot.missed ? [`${shot.missed} pictures from the web could not be read and are gray here. People see them in the editor.`] : []),
+        ...(screen && hub.mind.errors[fileOf(screen)] ? ['The code of this screen stops with an error. This is how it looked before that.'] : []),
+        ...(screen && !hub.workshop.korean ? ['This computer has no Korean font that could be found, so Korean text may show as empty boxes here. People see it properly. Noto Sans CJK KR would fix it.'] : []),
+        ...(shot.missed ? [`${shot.missed} pictures from the web could not be read and are gray here. People may still see them.`] : []),
       ];
-      return { content: [{ type: 'image' as const, data: shot.png, mimeType: 'image/png' }, { type: 'text' as const, text: said.join('\n') }] };
+      return { content: [{ type: 'image' as const, data: shot.png.toString('base64'), mimeType: 'image/png' }, { type: 'text' as const, text: said.join('\n') }] };
     }),
   );
   server.registerTool(

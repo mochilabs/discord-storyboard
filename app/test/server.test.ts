@@ -122,12 +122,13 @@ test('MCP tools change the project in front of the editor', { timeout: 15000 }, 
   const seen = await e.next('write');
   assert.match(seen.text, /비었어요/);
   assert.equal(seen.by, 'mcp:Claude');
-  e.send({ type: 'report', report: { versions: store.versions, screens: {}, problems: [{ level: 'error', file: 'screens/empty.ts', line: 3, message: 'oops' }] } });
-  assert.match((await edited).text, /error screens\/empty\.ts:3 oops/);
+  assert.match((await edited).text, /Changed screens\/empty\.ts/);
+  assert.match((await tool('edit_file', { file: 'screens/empty.ts', old_text: 'export default', new_text: 'oops;\nexport default' })).text, /error screens\/empty\.ts:4 oops 이름을/);
+  await tool('edit_file', { file: 'screens/empty.ts', old_text: 'oops;\n', new_text: '' });
 
-  e.send({ type: 'report', report: { versions: { ...store.versions }, screens: {}, problems: [], current: 'queue' } });
+  e.send({ type: 'view', current: 'queue', selected: { file: 'screens/queue.ts', line: 3, code: 'x' } });
   const project = JSON.parse((await tool('get_project')).text);
-  assert.deepEqual([project.user.screen, project.emojis, project.upToDate], ['queue', ['heart'], true]);
+  assert.deepEqual([project.user.screen, project.user.selected.line, project.emojis, project.editorOpen], ['queue', 3, ['heart'], true]);
   assert.ok((await tool('edit_file', { file: 'flow.ts', old_text: 'nope', new_text: '' })).isError);
   assert.ok((await tool('read_file', { file: '../../etc/passwd' })).isError);
   assert.ok((await tool('add_emoji', { name: 'passwd', path: '/etc/passwd' })).isError);
@@ -158,8 +159,7 @@ test('editors see which agent is where, before and after its change', { timeout:
   const there = await e.next('agent');
   assert.equal(there.done, true);
   assert.equal(store.project.files[file]!.slice(there.start, there.end), '지우');
-  e.send({ type: 'report', report: { versions: { ...store.versions }, screens: {}, problems: [] } });
-  assert.match((await edited).text, /No problems/);
+  assert.match((await edited).text, /No problems in screens\/picked\.ts/);
 
   // What the user typed while the cursor was on its way is kept, and a change that no longer fits is refused.
   const late = tool('edit_file', { file, old_text: "setLabel('지우기')", new_text: "setLabel('빼기')" });
@@ -180,22 +180,22 @@ test('an agent hears about its own file first, and empty code is refused', { tim
 
   const file = 'screens/queue.ts';
   const now = store.project.files[file]!;
-  const edited = tool('edit_file', { file, old_text: '곡 추가', new_text: '넣기' });
-  await e.next('write');
-  const problem = (at: string, message: string, missing?: string) => ({ level: 'error' as const, file: at, message, ...(missing ? { missing } : {}) });
-  e.send({ type: 'report', report: { versions: { ...store.versions }, screens: {}, problems: [problem(file, 'mine'), problem('screens/add.ts', 'theirs'), problem(file, 'x', 'later')] } });
-  const { text } = await edited;
-  assert.match(text, /error screens\/queue\.ts mine/);
+  const [shared, add] = [store.project.files['shared.ts']!, store.project.files['screens/add.ts']!];
+  store.change({ type: 'write', file: 'shared.ts', text: starter().files['shared.ts']! }, 'test');
+  store.change({ type: 'write', file: 'screens/add.ts', text: `theirs;\n${add}` }, 'test');
+  const { text } = await tool('edit_file', { file, old_text: "setLabel('곡 추가').setStyle(ButtonStyle.Primary).to('add')", new_text: "setLabel('곡 추가'.repeat(30)).setStyle(ButtonStyle.Primary).to('later')" });
+  assert.match(text, /error screens\/queue\.ts:\d+ .*120자예요/);
   assert.match(text, /not made yet: later/);
   assert.match(text, /problems of their own: screens\/add\.ts/);
   assert.doesNotMatch(text, /theirs/);
+  store.change({ type: 'write', file: 'screens/add.ts', text: add }, 'test');
+  store.change({ type: 'write', file: 'shared.ts', text: shared }, 'test');
   store.change({ type: 'write', file, text: now }, 'test');
 });
 
 test('a new screen arrives component by component, and what is typed meanwhile stays', { timeout: 15000 }, async () => {
   const e = await editor();
   const code = starter().files['screens/queue.ts']!;
-  const settle = () => e.send({ type: 'report', report: { versions: { ...store.versions }, screens: {}, problems: [] } });
   const added = tool('add_screen', { id: 'steps', code });
   const came = await e.next('state');
   assert.ok(!came.project.files['screens/steps.ts']!.includes('addTextDisplayComponents'));
@@ -203,7 +203,6 @@ test('a new screen arrives component by component, and what is typed meanwhile s
   for (let i = 0; i < 4; i++) texts.push((await e.next('write')).text);
   assert.ok(texts.every((t, i) => !i || t.length > texts[i - 1]!.length));
   assert.equal(texts.at(-1), code);
-  settle();
   assert.match((await added).text, /Added screens\/steps\.ts/);
 
   // A window that comes later is told what was done, and how long ago.
@@ -216,36 +215,36 @@ test('a new screen arrives component by component, and what is typed meanwhile s
   const typed = tool('add_screen', { id: 'typed', code });
   await e.next('write');
   store.change({ type: 'write', file: 'screens/typed.ts', text: `// mine\n${store.project.files['screens/typed.ts']}` }, 'test');
-  settle();
   while (!store.project.files['screens/typed.ts']!.includes('queue:clear')) await new Promise((r) => setTimeout(r, 50));
-  settle();
   await typed;
   assert.equal(store.project.files['screens/typed.ts'], `// mine\n${code}`);
   for (const id of ['steps', 'typed']) store.change({ type: 'delete', id }, 'test');
 });
 
-test('a picture is drawn by an open editor, and its absence is explained', { timeout: 10000 }, async () => {
-  const e = await editor();
+test('a picture is drawn with no help from a window, and the windows are told of it', { timeout: 15000 }, async () => {
   assert.match((await tool('see_screen', { id: 'nope' })).text, /No screen nope/);
-  const settle = () => e.send({ type: 'report', report: { versions: { ...store.versions }, screens: {}, problems: [] } });
-  settle();
-  const seen = tool('see_screen', { id: 'queue', phone: true });
-  const { ask, screen, phone } = await e.next('shoot');
-  assert.deepEqual([screen, phone], ['queue', true]);
-  e.send({ type: 'shot', ask, shot: { png: PNG.toString('base64'), width: 1, height: 1, missed: 2 } });
-  const { content } = await seen;
-  assert.deepEqual([content[0].type, content[0].data, content[0].mimeType], ['image', PNG.toString('base64'), 'image/png']);
-  assert.match(content[1].text, /as on a phone[^]*2 pictures from the web/);
-  // The windows are told, and can show the same picture.
+  store.change({ type: 'write', file: 'shared.ts', text: starter().files['shared.ts']! }, 'test');
+  const e = await editor();
+  const { content } = await tool('see_screen', { id: 'queue', phone: true });
+  const png = Buffer.from(content[0].data, 'base64');
+  assert.deepEqual([content[0].mimeType, png.subarray(1, 4).toString(), png.readUInt32BE(16)], ['image/png', 'PNG', 558]);
+  assert.match(content[1].text, /queue, as on a phone/);
   let taken = await e.next('agent');
   while (!taken.shot) taken = await e.next('agent');
-  assert.deepEqual([taken.act, taken.file, taken.shot.phone], ['see', 'screens/queue.ts', true]);
+  assert.deepEqual([taken.act, taken.file, taken.shot.phone, taken.shot.width], ['see', 'screens/queue.ts', true, 558]);
   const kept = await fetch(`http://${base}/shots/${PROJECT}/${taken.shot.id}`);
-  assert.deepEqual([kept.headers.get('content-type'), Buffer.from(await kept.arrayBuffer())], ['image/png', PNG]);
+  assert.deepEqual([kept.headers.get('content-type'), Buffer.from(await kept.arrayBuffer())], ['image/png', png]);
   assert.equal((await fetch(`http://${base}/shots/${PROJECT}/999`)).status, 404);
 
+  // Only the flow needs one, because a browser lays out its lines.
+  e.send({ type: 'view', current: 'queue' });
+  const flow = tool('see_screen', {});
+  e.send({ type: 'shot', ask: (await e.next('shoot')).ask, shot: { png: PNG.toString('base64'), width: 1, height: 1, missed: 2 } });
+  assert.match((await flow).content[1].text, /The flow[^]*2 pictures from the web/);
   const failed = tool('see_screen', { command: '/x' });
-  e.send({ type: 'shot', ask: (await e.next('shoot')).ask, why: 'No command /x.' });
+  const { ask, command } = await e.next('shoot');
+  assert.equal(command, '/x');
+  e.send({ type: 'shot', ask, why: 'No command /x.' });
   assert.match((await failed).text, /No command \/x/);
 });
 

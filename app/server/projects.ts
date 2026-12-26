@@ -11,6 +11,7 @@ import { blank, starter } from '../src/engine/starter.ts';
 import { Hub } from './hub.ts';
 import { answerMcp } from './mcp.ts';
 import { EMOJI_BYTES, isProject, Store } from './store.ts';
+import { Workshop } from './workshop.ts';
 
 /**
  * Only this computer, and only pages this server gave out. Without this, any website open in the
@@ -54,6 +55,7 @@ export class Projects {
   /** Project folders that are not in `home`. */
   private readonly elsewhere: string[];
   private readonly hubs = new Map<string, { hub: Hub; stop: () => void }>();
+  private readonly workshop = new Workshop();
   private readonly server = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
 
   constructor(home: string, { open = false, elsewhere = [] as string[] } = {}) {
@@ -102,7 +104,7 @@ export class Projects {
     const dir = this.folders().get(name);
     if (!dir) return undefined;
     const store = new Store(dir);
-    const hub = new Hub(store);
+    const hub = new Hub(store, this.workshop);
     this.hubs.set(name, { hub, stop: store.watch() });
     return hub;
   }
@@ -119,6 +121,7 @@ export class Projects {
   }
   stop(): void {
     for (const name of [...this.hubs.keys()]) this.close(name);
+    void this.workshop.stop();
   }
 
   // ---- making and moving them ---------------------------------------------------------

@@ -15,11 +15,13 @@ export interface ProblemRow {
   /** The screen it leads to, which nobody has made yet. */
   missing?: string;
 }
+/** How a project is, once its code has been run. */
 export interface Report {
-  /** The version of each file these results are for. */
-  versions: Record<string, number>;
   screens: Record<string, { title: string; modal: boolean; links: Link[]; stopped: boolean }>;
   problems: ProblemRow[];
+}
+/** What the person at a window looks at. */
+export interface View {
   current?: string;
   /** The component selected in the picture, as code. */
   selected?: { file: string; line: number; code: string };
@@ -39,11 +41,14 @@ export interface AgentMove {
   /** The picture it was given to look at. */
   shot?: Taken;
 }
-export interface Taken extends Omit<ShotAsk, 'screen'> {
+export interface Taken {
   /** The server keeps the last ones, at /shots/<project>/<id>. */
   id: number;
   width: number;
   height: number;
+  command?: string;
+  phone?: boolean;
+  menus?: boolean;
 }
 /** How long a cursor is on its way, in ms. A change waits for it, so that it is seen to happen where the cursor is. */
 export const TRAVEL = 200;
@@ -61,13 +66,7 @@ export interface ProjectInfo {
   windows: number;
 }
 
-/** A picture the editor is asked for: one screen, or the flow of a command. */
-export interface ShotAsk {
-  screen?: string;
-  command?: string;
-  phone?: boolean;
-  menus?: boolean;
-}
+/** A picture of a flow. Its lines are laid out by a browser, so a window is asked for it. */
 export interface Shot {
   /** In base64. */
   png: string;
@@ -78,7 +77,7 @@ export interface Shot {
 }
 
 export type FromEditor = { type: 'op'; id: number; op: Op }
-  | { type: 'report'; report: Report }
+  | ({ type: 'view' } & View)
   | { type: 'shot'; ask: number; shot?: Shot; why?: string }
   /** Writes the code for the bot into the project folder. */
   | { type: 'export'; id: number };
@@ -89,7 +88,7 @@ export type FromServer =
   | { type: 'refused'; id: number; message: string }
   | { type: 'stale'; id: number; file: string; text: string; version: number }
   | { type: 'show'; screen: string }
-  | ({ type: 'shoot'; ask: number } & ShotAsk)
+  | { type: 'shoot'; ask: number; command?: string }
   /** The project has another name now, or without one, it is gone. */
   | { type: 'moved'; to?: string }
   | ({ type: 'agent' } & AgentMove)

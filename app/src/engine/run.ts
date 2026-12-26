@@ -45,13 +45,15 @@ interface Built {
 
 class Stop extends Error {}
 
+/** How far down shared.ts starts. Engines that do not name the file in an error are told by it which one it was. */
+const SHIFT = 10_000;
 const cache = new Map<string, { source: string; run: Function }>();
 function compile(file: string, source: string): Function {
   const known = cache.get(file);
   if (known?.source === source) return known.run;
   const { marked } = scan(file, source);
   const { code } = transform(marked, { transforms: ['typescript', 'imports'], production: true, filePath: file });
-  const run = new Function('require', 'exports', '__at', `${code}\n//# sourceURL=storyboard/${file}`);
+  const run = new Function('require', 'exports', '__at', `${file === SHARED ? '\n'.repeat(SHIFT) : ''}${code}\n//# sourceURL=storyboard/${file}`);
   cache.set(file, { source, run });
   return run;
 }
@@ -67,6 +69,10 @@ function at(id: string, value: any): any {
 
 /** Names of the custom emoji and the ID each is written with. */
 export type EmojiIds = Record<string, { id: string; animated: boolean }>;
+
+/** What each emoji of a project is written with. One that is not on Discord yet gets a number of its own. */
+export const emojiIds = (emojis: Record<string, { id?: string; animated: boolean }>): EmojiIds =>
+  Object.fromEntries(Object.entries(emojis).map(([name, e], i) => [name, { id: e.id ?? String(10n ** 17n + BigInt(i)), animated: e.animated }]));
 
 export function run(file: string, source: string, sharedSource: string, emojis: EmojiIds = {}): Outcome {
   let inShared = false;
@@ -177,9 +183,13 @@ function explain(error: unknown, file: string): Failure {
 }
 
 function lineIn(error: any, file: string): number | undefined {
-  const found = new RegExp(`storyboard/${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:(\\d+)`).exec(String(error?.stack ?? ''));
+  const stack = String(error?.stack ?? '');
   // new Function puts two lines before the code.
-  return found ? Math.max(1, Number(found[1]) - 2) : undefined;
+  const before = 2 + (file === SHARED ? SHIFT : 0);
+  const named = new RegExp(`storyboard/${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:(\\d+)`).exec(stack);
+  const lines = named ? [Number(named[1])] : [...stack.matchAll(/<input>:(\d+)/g)].map((m) => Number(m[1]));
+  const line = lines.find((n) => n > SHIFT === (file === SHARED));
+  return line === undefined ? undefined : Math.max(1, line - before);
 }
 
 function words(error: any): string {
@@ -201,7 +211,7 @@ function say(error: any): string {
     const inner = error.errors.map((x: any) => (Array.isArray(x) ? words(x[1]) : words(x)));
     return [...new Set(inner)].join(' ');
   }
-  if (error?.name === 'ReferenceError') return `${/^(\S+) is not defined/.exec(error.message)?.[1] ?? error.message} 이름을 찾을 수 없어요.`;
+  if (error?.name === 'ReferenceError') return `${/^'?([^\s']+)'? is not defined/.exec(error.message)?.[1] ?? error.message} 이름을 찾을 수 없어요.`;
   const detail = expected && expected !== 'undefined' ? ` 필요한 값: ${expected}` : '';
   return `${error?.message ?? error}${detail}`;
 }

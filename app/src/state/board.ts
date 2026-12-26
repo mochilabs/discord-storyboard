@@ -1,5 +1,5 @@
 /** Turns what the screens built into the picture and the list of problems. */
-import { storyboard, type Component, type Flow, type Link as BoardLink, type Problem, type RenderOptions, type Screen } from '../../../src/index.ts';
+import { previewHtml, storyboard, type Component, type Flow, type Link as BoardLink, type Problem, type RenderOptions, type Screen } from '../../../src/index.ts';
 import type { Part } from '../engine/change.ts';
 import { FLOW, fileOf } from '../engine/names.ts';
 import { badId, findRefs, type Project } from '../engine/project.ts';
@@ -63,6 +63,10 @@ export function flowsOf(commands: Command[], screens: Record<string, ScreenResul
   if (rest.length) flows.push({ title: UNREACHED, links: rest });
   return flows;
 }
+
+/** One screen as a page of its own. */
+export const pageOf = (id: string, s: ScreenResult, options: RenderOptions): string =>
+  previewHtml({ [id]: { title: s.title, ephemeral: s.ephemeral, ...(s.modal ? { modal: s.tree as any } : { message: s.tree as any }) } }, options);
 
 export interface Group {
   /** A command, or one of the two below. */

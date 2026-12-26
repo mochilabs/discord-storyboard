@@ -5,14 +5,14 @@ import { find, handleOf, insert, move, remove, shape, targetFor, targetForNew, t
 import { readFields, writeField, type Field, type Prop } from '../engine/inspect.ts';
 import { FLOW, SHARED, fileOf, idOf } from '../engine/names.ts';
 import { badId, difference, EXTENSION, exportProject, freeId, merge, type Op, type Project } from '../engine/project.ts';
-import { agentIn, GONE, type AgentMove, type FromServer, type Report, type ShotAsk, type Taken } from '../engine/protocol.ts';
-import type { Command, EmojiIds, Failure, Outcome, ScreenResult } from '../engine/run.ts';
+import { agentIn, GONE, type AgentMove, type FromServer, type Taken, type View } from '../engine/protocol.ts';
+import { emojiIds, type Command, type EmojiIds, type Failure, type Outcome, type ScreenResult } from '../engine/run.ts';
 import { Refusal } from '../engine/source.ts';
 import { newMessage, newModal } from '../engine/starter.ts';
 import { unitsAt, worldOf } from '../engine/world.ts';
 import { monaco, setScreenIds } from '../ui/monaco.ts';
-import { previewHtml, type RenderOptions } from '../../../src/index.ts';
-import { boardOf, breaks } from './board.ts';
+import type { RenderOptions } from '../../../src/index.ts';
+import { boardOf, breaks, pageOf } from './board.ts';
 import { Runner } from './runner.ts';
 import { shoot } from './shot.ts';
 import { addressOf, ask as request, emojiUrl, PROJECT } from './where.ts';
@@ -211,7 +211,7 @@ class Editor {
         if (this.loaded) setScreenIds(this.project.order);
       });
       $effect(() => {
-        void [this.rows, this.screens, this.current, this.selected, this.unsaved];
+        void [this.current, this.selected, this.connected, this.loaded, this.world];
         clearTimeout(this.reportTimer);
         this.reportTimer = window.setTimeout(() => this.report(), 120);
       });
@@ -228,6 +228,7 @@ class Editor {
     socket.onclose = ({ code }) => {
       if (code === GONE) return location.replace(`/?gone=${encodeURIComponent(PROJECT)}`);
       this.connected = false;
+      this.told = '';
       this.sending.clear();
       for (const { no } of this.answers.values()) no(new Refusal('서버와 끊겨서 바꾸지 못했어요. 다시 이어지면 한 번 더 해 주세요.'));
       this.answers.clear();
@@ -266,9 +267,9 @@ class Editor {
         this.show(message.screen);
         break;
       case 'shoot': {
-        const { ask, ...what } = message;
+        const { ask, command } = message;
         const answer = (rest: object) => this.socket?.readyState === WebSocket.OPEN && this.socket.send(JSON.stringify({ type: 'shot', ask, ...rest }));
-        this.shot(what).then(
+        this.shotOfFlow(command).then(
           (shot) => answer({ shot }),
           (error) => answer({ why: (error as Error).message }),
         );
@@ -291,17 +292,11 @@ class Editor {
   /** One screen as a page of its own, with the mark of every component when it is to be pressed. */
   pageOf(id: string, more: Partial<RenderOptions> = {}): string | undefined {
     const s = this.screens[id];
-    return s && previewHtml({ [id]: { title: s.title, ephemeral: s.ephemeral, ...(s.modal ? { modal: s.tree as any } : { message: s.tree as any }) } }, { ...this.drawing, ...more });
+    return s && pageOf(id, s, { ...this.drawing, ...more });
   }
-  private async shot({ screen, command, phone, menus }: ShotAsk) {
-    if (screen === undefined) {
-      if (command && !this.commands.some((c) => c.name === command)) throw new Refusal(`No command ${command}. Commands: ${[...new Set(this.commands.map((c) => c.name))].join(', ') || 'none'}`);
-      return shoot(this.board.html(command).replace(/<details class="problems"[^]*?<\/details>/, ''), { scale: 1 });
-    }
-    const html = this.pageOf(screen);
-    if (!html) throw new Refusal(`${screen} has never been drawn: ${this.errors[fileOf(screen)]?.message ?? 'it is still being run'}`);
-    const card = phone ? 340 : 460;
-    return shoot(html.replace('</style>', `body{padding:16px}.dsb-sheet{columns:auto}.dsb-card{--dsb-width:${card}px;width:${card}px;margin:0}</style>`), { width: card + 32, scale: 1.5, ...(menus ? { menus } : {}) });
+  private async shotOfFlow(command?: string) {
+    if (command && !this.commands.some((c) => c.name === command)) throw new Refusal(`No command ${command}. Commands: ${[...new Set(this.commands.map((c) => c.name))].join(', ') || 'none'}`);
+    return shoot(this.board.html(command).replace(/<details class="problems"[^]*?<\/details>/, ''));
   }
 
   // ---- agents ---------------------------------------------------------------------
@@ -465,22 +460,19 @@ class Editor {
     }
   }
 
+  /** Tells the server what is looked at here, so that an agent knows what "this" is. */
   private report(): void {
-    if (!this.loaded || this.socket?.readyState !== WebSocket.OPEN || this.unsaved.size) return;
-    // Every file must have run as it is now, or have failed to.
-    const settled = this.project.order.every((id) => this.errors[fileOf(id)] || (this.screens[id]?.source === this.texts[fileOf(id)] && this.screens[id]?.shared === this.goodShared));
-    if (!settled) return;
-    const report: Report = {
-      versions: Object.fromEntries([...this.bases].filter(([file]) => file in this.project.files).map(([file, { version }]) => [file, version])),
-      screens: Object.fromEntries(Object.entries(this.screens).map(([id, s]) => [id, { title: s.title, modal: s.modal, links: s.links, stopped: Boolean(this.errors[fileOf(id)]) }])),
-      problems: this.rows.map(({ level, file, message, line, missing }) => ({ level, file, message, ...(line ? { line } : {}), ...(missing ? { missing } : {}) })),
-      ...(this.current ? { current: this.current } : {}),
-    };
+    if (!this.loaded || this.socket?.readyState !== WebSocket.OPEN) return;
     const unit = this.selected ? this.world.units.get(this.selected) : undefined;
     const source = unit && this.world.scans[unit.file]?.source;
-    if (unit && source) report.selected = { file: unit.file, line: source.slice(0, unit.start).split('\n').length, code: source.slice(unit.start, unit.end) };
-    this.socket.send(JSON.stringify({ type: 'report', report }));
+    const view: View = {
+      ...(this.current ? { current: this.current } : {}),
+      ...(unit && source ? { selected: { file: unit.file, line: this.lineOf(unit.id)!, code: source.slice(unit.start, unit.end) } } : {}),
+    };
+    const said = JSON.stringify({ type: 'view', ...view });
+    if (said !== this.told) this.socket.send((this.told = said));
   }
+  private told = '';
 
   // ---- texts ----------------------------------------------------------------------
 
@@ -595,7 +587,7 @@ class Editor {
   // ---- running ------------------------------------------------------------------------
 
   private emojiIds(): EmojiIds {
-    return Object.fromEntries(Object.entries(this.project.emojis).map(([name, e], i) => [name, { id: e.id ?? String(10n ** 17n + BigInt(i)), animated: e.animated }]));
+    return emojiIds(this.project.emojis);
   }
   private job(file: string, source: string, shared = this.goodShared): Promise<Outcome> {
     return this.runner.run({ file, source, shared, emojis: this.emojiIds() });

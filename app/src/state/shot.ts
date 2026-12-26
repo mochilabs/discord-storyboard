@@ -1,13 +1,6 @@
-/** Turns a drawn page into a PNG in the browser, so that an agent can see it without a browser of its own. */
+/** Turns the page of a flow into a PNG. The server draws single screens itself, but the lines of a flow are laid out by a browser. */
 import type { Shot } from '../engine/protocol.ts';
 
-export interface Look {
-  /** How wide the page is, in CSS pixels. Left out, it is as wide as what is on it. */
-  width?: number;
-  /** Shows menus as they look once pressed. */
-  menus?: boolean;
-  scale: number;
-}
 /** Longer than this and it is made smaller: whoever looks at it gets it scaled down anyway. */
 const LONGEST = 2400;
 /** What stands in for a picture that could not be read. */
@@ -21,10 +14,10 @@ const dataUrl = (blob: Blob) =>
     reader.readAsDataURL(blob);
   });
 
-export async function shoot(html: string, { width, menus, scale }: Look): Promise<Shot> {
+export async function shoot(html: string): Promise<Shot> {
   const frame = document.createElement('iframe');
   // Laid out like any page, only out of sight. Its scripts are the library's own, which place the screens of a flow.
-  frame.style.cssText = `position:fixed;left:-20000px;top:0;border:0;visibility:hidden;width:${width ?? 1600}px;height:1000px`;
+  frame.style.cssText = `position:fixed;left:-20000px;top:0;border:0;visibility:hidden;width:1600px;height:1000px`;
   frame.ariaHidden = 'true';
   frame.tabIndex = -1;
   document.body.append(frame);
@@ -33,7 +26,6 @@ export async function shoot(html: string, { width, menus, scale }: Look): Promis
     doc.open();
     doc.write(html);
     doc.close();
-    if (menus) for (const menu of doc.querySelectorAll<HTMLDetailsElement>('details')) menu.open = true;
     // An image that is drawn from SVG may load nothing, so every picture has to be in it.
     let missed = 0;
     await Promise.all(
@@ -52,10 +44,9 @@ export async function shoot(html: string, { width, menus, scale }: Look): Promis
     await doc.fonts.ready;
     for (const el of doc.querySelectorAll('script, title, meta')) el.remove();
     const root = doc.documentElement;
-    const w = width ?? Math.ceil(Math.max(...[...doc.body.children].map((c) => c.getBoundingClientRect().right), 1));
-    // Open menus hang below the card they belong to.
-    const h = Math.ceil(Math.max(root.scrollHeight === frame.clientHeight ? 0 : root.scrollHeight, doc.body.getBoundingClientRect().bottom, ...[...doc.querySelectorAll('details[open] > .menu')].map((m) => m.getBoundingClientRect().bottom + 16)));
-    const size = Math.min(scale, LONGEST / Math.max(w, h));
+    const w = Math.ceil(Math.max(...[...doc.body.children].map((c) => c.getBoundingClientRect().right), 1));
+    const h = Math.ceil(doc.body.getBoundingClientRect().bottom);
+    const size = Math.min(1, LONGEST / Math.max(w, h));
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w * size}" height="${h * size}" viewBox="0 0 ${w} ${h}"><foreignObject width="${w}" height="${h}">${new XMLSerializer().serializeToString(root)}</foreignObject></svg>`;
     const image = new Image();
     image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
