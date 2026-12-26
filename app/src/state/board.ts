@@ -64,6 +64,53 @@ export function flowsOf(commands: Command[], screens: Record<string, ScreenResul
   return flows;
 }
 
+export interface Group {
+  /** A command, or one of the two below. */
+  name: string;
+  ids: string[];
+}
+export const SHARED_SCREENS = '여러 명령에서 함께 쓰는 화면';
+
+/**
+ * The screens by the command that gets to each of them soonest. What several commands open themselves, such as a
+ * refusal, belongs to none of them. A command whose screens are all shared still has its place, with nothing in it.
+ */
+export function groupsOf(order: string[], commands: Command[], screens: Record<string, ScreenResult>): Group[] {
+  const names = [...new Set(commands.map((c) => c.name))];
+  const steps = names.map((name) => {
+    const far = new Map<string, number>();
+    let edge = commands.filter((c) => c.name === name).map((c) => c.to);
+    for (let n = 1; edge.length; n++) {
+      const next: string[] = [];
+      for (const id of edge) {
+        if (far.has(id)) continue;
+        far.set(id, n);
+        next.push(...(screens[id]?.links ?? []).map((l) => l.to));
+      }
+      edge = next;
+    }
+    return far;
+  });
+  const family = (id: string) => id.split(/[-_]/)[0]!.toLowerCase();
+  const home = new Map<string, string>();
+  const tied: Array<{ id: string; near: string[] }> = [];
+  for (const id of order) {
+    const best = Math.min(...steps.map((far) => far.get(id) ?? Infinity));
+    const near = names.filter((_, i) => steps[i]!.get(id) === best);
+    if (best === Infinity) home.set(id, UNREACHED);
+    else if (near.length === 1) home.set(id, near[0]!);
+    else if (best === 1) home.set(id, SHARED_SCREENS);
+    else tied.push({ id, near });
+  }
+  // As near to one as to another: with those it shares the start of its name with, such as playlist-form.
+  for (const { id, near } of tied) {
+    const kin = (name: string) => [...home].filter(([other, at]) => at === name && family(other) === family(id)).length;
+    const [first] = near.map((name) => ({ name, n: kin(name) })).sort((a, b) => b.n - a.n);
+    home.set(id, first && first.n > kin(SHARED_SCREENS) ? first.name : SHARED_SCREENS);
+  }
+  return [...names, SHARED_SCREENS, UNREACHED].map((name) => ({ name, ids: order.filter((id) => home.get(id) === name) })).filter((g) => g.ids.length || names.includes(g.name));
+}
+
 export function boardOf(input: Input, options: RenderOptions): Board {
   const { project, texts, screens, errors, commands } = input;
   const flows = flowsOf(commands, screens);

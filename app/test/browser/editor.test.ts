@@ -851,3 +851,39 @@ test('an agent gets a picture of a screen, of the flow, and of a phone', async (
   assert.equal(await page.locator('iframe').count(), 1);
   clean();
 });
+
+test('with several commands the list is grouped by them, and moves, folds and finds by group', async () => {
+  const group = (name: string) => page.locator('.sub', { hasText: name });
+  const order = async () => (await page.locator('[role=tree] [data-row]').evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset.row!))).filter((r) => /^(s:|g:in:)/.test(r));
+  // One command needs no groups.
+  assert.equal(await page.locator('.sub').count(), 0);
+  await tool('add_screen', { id: 'help' });
+  await tool('add_screen', { id: 'help-more' });
+  await tool('edit_file', { file: 'flow.ts', old_text: "command('/대기열', 'queue');", new_text: "command('/대기열', 'queue');\ncommand('/도움말', 'help');\ncommand('/도움말', 'help-more', '두 번째');" });
+  await until('grouped', async () => (await order()).join() === 'g:in:/대기열,s:queue,s:picked,s:add,s:empty,g:in:/도움말,s:help,s:help-more');
+
+  // The arrow keys and Alt move within the group only.
+  await row('help').click();
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.keyboard.press('Alt+ArrowDown');
+  await until('moved', async () => (await order()).slice(-2).join() === 's:help-more,s:help');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await until('folded', async () => (await order()).at(-1) === 'g:in:/도움말');
+  assert.match((await group('/도움말').getAttribute('class'))!, /holds/);
+  await page.reload();
+  await settled();
+  await until('still folded', async () => (await order()).at(-1) === 'g:in:/도움말');
+
+  // Looking for a command finds its screens, folded or not.
+  await page.getByRole('searchbox', { name: '화면 찾기' }).fill('도움');
+  await until('found', async () => (await order()).join() === 'g:in:/도움말,s:help-more,s:help');
+  await page.keyboard.press('Escape');
+  await group('/도움말').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '이 명령의 흐름만 보기' }).click();
+  await until('only its flow', async () => (await state('app.only')) === '/도움말' && (await node('queue').count()) === 0);
+  await page.getByRole('button', { name: '목록 보기 방식' }).click();
+  await page.getByRole('menuitem', { name: '묶지 않고 순서대로 보기' }).click();
+  await until('flat', async () => (await page.locator('.sub').count()) === 0 && (await page.locator('[data-row^="c:"]').count()) === 3);
+  clean();
+});

@@ -105,6 +105,10 @@ class Editor {
   /** Goes up when the picture should bring what is selected into view. */
   shown = $state(0);
   listOpen = $state(true);
+  /** Shows the screens under their commands, once there are several. */
+  grouped = $state(true);
+  /** The parts of the list that are closed, by name. */
+  folded = $state<Record<string, boolean>>({});
   pane = $state<'code' | 'picture'>('code');
   sizes = $state({ list: 232, picture: 0.5 });
   notice = $state.raw<Notice | undefined>();
@@ -183,6 +187,8 @@ class Editor {
     this.view = ui.view === 'screen' ? 'screen' : 'flow';
     this.zoom = typeof ui.zoom === 'number' ? ui.zoom : 0.75;
     this.listOpen = ui.listOpen !== false;
+    this.grouped = ui.grouped !== false;
+    this.folded = ui.folded ?? {};
     this.crewOpen = ui.crewOpen === true;
     this.showCode = ui.showCode !== false;
     this.showPicture = ui.showPicture !== false || !this.showCode;
@@ -190,10 +196,11 @@ class Editor {
     this.screens = saved(LAST_GOOD);
     $effect.root(() => {
       $effect(() => {
-        const { tabs, active, current, view, zoom, listOpen, showCode, showPicture, crewOpen } = this;
+        const { tabs, active, current, view, zoom, listOpen, showCode, showPicture, crewOpen, grouped } = this;
         const sizes = $state.snapshot(this.sizes);
+        const folded = $state.snapshot(this.folded);
         try {
-          localStorage.setItem(UI, JSON.stringify({ tabs, active, current, view, zoom, listOpen, showCode, showPicture, crewOpen, sizes }));
+          localStorage.setItem(UI, JSON.stringify({ tabs, active, current, view, zoom, listOpen, showCode, showPicture, crewOpen, grouped, folded, sizes }));
         } catch {
           // Only comfort is lost: the project itself is on the server.
         }

@@ -3,6 +3,7 @@
   import { FLOW, SHARED, fileOf } from '../engine/names.ts';
   import { badEmojiName, badId, findRefs } from '../engine/project.ts';
   import { app } from '../state/editor.svelte.ts';
+  import { groupsOf, SHARED_SCREENS, UNREACHED } from '../state/board.ts';
   import { emojiUrl } from '../state/where.ts';
   import { COLORS, DOING } from './agents.ts';
   import Icon from './Icon.svelte';
@@ -11,7 +12,6 @@
   let query = $state('');
   let kind = $state<'message' | 'modal'>('message');
   let trashOpen = $state(false);
-  let folded = $state<Record<string, boolean>>({});
   let dragged = $state<string>();
   let line = $state<{ id: string; after: boolean }>();
   let tree: HTMLElement;
@@ -23,6 +23,26 @@
   const match = (...words: string[]) => words.some((w) => w.toLowerCase().includes(query.trim().toLowerCase()));
   const title = (id: string) => app.screens[id]?.title ?? '';
   const shown = $derived(app.project.order.filter((id) => match(id, title(id))));
+  const groups = $derived.by(() => {
+    if (!app.grouped || new Set(app.commands.map((c) => c.name)).size < 2) return undefined;
+    // Looking for a command finds all of its screens.
+    return groupsOf(app.project.order, app.commands, app.screens)
+      .map((g) => ({ ...g, ids: match(g.name) ? g.ids : g.ids.filter((id) => shown.includes(id)) }))
+      .filter((g) => !query || g.ids.length || match(g.name));
+  });
+  const isCommand = (name: string) => name !== SHARED_SCREENS && name !== UNREACHED;
+  const keyOf = (name: string) => `in:${name}`;
+  /** Open anyway while something in it is looked for or named. */
+  const isShut = (name: string) => Boolean(app.folded[keyOf(name)]) && !query && !groups?.find((g) => g.name === name)?.ids.includes(app.naming?.id ?? app.naming?.after ?? '');
+  /** The screens a row can change places with. */
+  const beside = (id: string) => groups?.find((g) => g.ids.includes(id))?.ids ?? app.project.order;
+  const lineOf = (name: string) => commands.find((c) => c.name === name)?.line ?? 1;
+  const foldAll = (shut: boolean) => groups?.forEach((g) => (app.folded[keyOf(g.name)] = shut));
+  const listMenu = (): Item[] => [
+    ...(groups ? [{ label: '모두 접기', run: () => foldAll(true) }, { label: '모두 펼치기', run: () => foldAll(false) }] : []),
+    { label: app.grouped ? '묶지 않고 순서대로 보기' : '명령별로 묶어 보기', run: () => (app.grouped = !app.grouped) },
+    { label: '명령 추가', run: () => app.current && app.addCommand(app.current) },
+  ];
   const commands = $derived.by(() => {
     const lines = findRefs(app.texts[FLOW] ?? '').refs;
     return app.commands.map((c, i) => ({ ...c, line: lines[i]?.line ?? 1 })).filter((c) => match(c.name, c.to));
@@ -38,6 +58,12 @@
     return [id, title(id), app.screens[id]?.modal ? '입력창' : '메시지', state].filter(Boolean).join(', ');
   };
   const stop = $derived(at ?? app.current);
+
+  // Whatever leads to a screen, its row comes into view.
+  $effect(() => {
+    const id = app.current;
+    if (id) void tick().then(() => tree?.querySelector(`[data-row="${CSS.escape(`s:${id}`)}"]`)?.scrollIntoView({ block: 'nearest' }));
+  });
 
   $effect(() => {
     if (app.naming) void tick().then(() => tree?.querySelector<HTMLInputElement>('.naming input')?.select());
@@ -86,19 +112,21 @@
     { label: '제목 고치기', run: () => app.editTitle(id) },
     { label: '복제', run: () => void app.duplicate(id).catch((e) => app.fail(e)) },
     { label: '이 화면을 여는 명령 추가', run: () => app.addCommand(id) },
-    { label: '위로 옮기기', keys: 'Alt+↑', disabled: app.project.order[0] === id, run: () => shift(id, -1) },
-    { label: '아래로 옮기기', keys: 'Alt+↓', disabled: app.project.order.at(-1) === id, run: () => shift(id, 1) },
+    { label: '위로 옮기기', keys: 'Alt+↑', disabled: beside(id)[0] === id, run: () => shift(id, -1) },
+    { label: '아래로 옮기기', keys: 'Alt+↓', disabled: beside(id).at(-1) === id, run: () => shift(id, 1) },
     { label: '지우기', keys: 'Delete', run: () => erase(id) },
   ];
   const commandMenu = (name: string, line: number): Item[] => [
     { label: '코드 보기', run: () => app.open(FLOW, { line, keep: true, focus: true }) },
+    { label: '이 명령의 흐름만 보기', run: () => ((app.view = 'flow'), (app.only = name), (app.showPicture = true)) },
     { label: 'zip으로 받기', run: () => void app.exportCommand(name).catch((e) => app.fail(e)) },
   ];
   function shift(id: string, by: number) {
-    const { order } = app.project;
-    const from = order.indexOf(id);
-    if (from + by < 0 || from + by >= order.length) return;
-    void app.reorder(order.toSpliced(from, 1).toSpliced(from + by, 0, id)).catch((e) => app.fail(e));
+    const near = beside(id);
+    const other = near[near.indexOf(id) + by];
+    if (!other) return;
+    const rest = app.project.order.filter((o) => o !== id);
+    void app.reorder(rest.toSpliced(rest.indexOf(other) + (by > 0 ? 1 : 0), 0, id)).catch((e) => app.fail(e));
     focusRow(`s:${id}`);
   }
   function erase(id: string) {
@@ -128,6 +156,7 @@
     else if (e.key === 'Home') go(rows[0]);
     else if (e.key === 'End') go(rows.at(-1));
     else if (e.key === 'ArrowLeft' && here.ariaExpanded === 'true') here.click();
+    else if (e.key === 'ArrowLeft') go(rows.slice(0, i).findLast((r) => r.ariaExpanded !== null));
     else if (e.key === 'ArrowRight' && here.ariaExpanded === 'false') here.click();
     else if (e.key === ' ') here.click();
     else if (e.key === 'Enter') here.ariaExpanded === null ? here.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) : here.click();
@@ -149,7 +178,7 @@
 
   // ---- dragging a row
   function over(e: DragEvent, id: string) {
-    if (!dragged) return;
+    if (!dragged || !beside(id).includes(dragged)) return;
     e.preventDefault();
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     line = { id, after: e.clientY > r.top + r.height / 2 };
@@ -225,12 +254,44 @@
   </div>
 {/snippet}
 
-{#snippet group(key: string, label: string, add?: { label: string; run: (e: MouseEvent) => void })}
+{#snippet group(key: string, label: string, add?: { label: string; icon?: 'more'; run: (e: MouseEvent) => void })}
   <div class="head">
-    <div class="group" role="treeitem" aria-selected="false" aria-level="1" aria-expanded={!folded[key]} data-row="g:{key}" tabindex={stop === `g:${key}` ? 0 : -1} onclick={() => ((folded[key] = !folded[key]), (at = `g:${key}`))} onkeydown={() => {}}>
-      <span class={['arrow', { shut: folded[key] }]}><Icon name="down" size={12} /></span>{label}
+    <div class="group" role="treeitem" aria-selected="false" aria-level="1" aria-expanded={!app.folded[key]} data-row="g:{key}" tabindex={stop === `g:${key}` ? 0 : -1} onclick={() => ((app.folded[key] = !app.folded[key]), (at = `g:${key}`))} onkeydown={() => {}}>
+      <span class={['arrow', { shut: app.folded[key] }]}><Icon name="down" size={12} /></span>{label}
     </div>
-    {#if add}<button class="icon-btn" title={add.label} aria-label={add.label} tabindex="-1" onclick={add.run}><Icon name="plus" /></button>{/if}
+    {#if add}<button class="icon-btn" title={add.label} aria-label={add.label} tabindex="-1" onclick={add.run}><Icon name={add.icon ?? 'plus'} /></button>{/if}
+  </div>
+{/snippet}
+
+{#snippet screenRow(id: string)}
+  {@const c = count[fileOf(id)]}
+  <div
+    class={['row', { inner: groups, current: app.current === id, before: line?.id === id && !line.after, after: line?.id === id && line.after }]}
+    role="treeitem"
+    aria-level={groups ? 3 : 2}
+    aria-selected={app.current === id}
+    aria-label={said(id)}
+    data-row="s:{id}"
+    tabindex={stop === `s:${id}` || (stop === id && !at) ? 0 : -1}
+    title="{id}{title(id) ? `\n${title(id)}` : ''}"
+    draggable={!query}
+    ondragstart={(e) => ((dragged = id), e.dataTransfer?.setData('text/plain', id))}
+    ondragover={(e) => over(e, id)}
+    ondrop={drop}
+    ondragend={() => (dragged = line = undefined)}
+    onclick={() => app.show(id)}
+    ondblclick={() => app.open(fileOf(id), { keep: true, focus: true })}
+    oncontextmenu={(e) => (e.preventDefault(), focusRow(`s:${id}`), openMenu({ x: e.clientX, y: e.clientY }, menuFor(id)))}
+    onkeydown={() => {}}
+  >
+    <Icon name={app.screens[id]?.modal ? 'modal' : 'message'} /><span class="name cut id">{id}</span><span class="title cut">{title(id)}</span>
+  {@render agents(fileOf(id))}
+    <span class="state">
+      {#if app.errors[fileOf(id)]}<b title={app.errors[fileOf(id)]!.message}>멈춤</b>
+      {:else if c?.errors.length}<b title={c.errors.join('\n')}>{c.errors.length}</b>
+      {:else if c?.warnings.length}<i title="경고 {c.warnings.length}개&#10;{c.warnings.join('\n')}"></i>{/if}
+    </span>
+    <button class="icon-btn more" tabindex="-1" aria-hidden="true" title="더 보기" onclick={(e) => (e.stopPropagation(), openMenu(under(e.currentTarget), menuFor(id)))}><Icon name="more" /></button>
   </div>
 {/snippet}
 
@@ -243,62 +304,48 @@
 
   <!-- svelte-ignore a11y_interactive_supports_focus -->
   <div class="tree" role="tree" aria-label="화면 목록" bind:this={tree} onkeydown={keys} onfocusin={(e) => (at = (e.target as HTMLElement).closest<HTMLElement>('[data-row]')?.dataset.row ?? at)}>
-    {@render group('commands', '명령', { label: '명령 추가', run: () => app.current && app.addCommand(app.current) })}
-    {#if !folded.commands}
-      {#each commands as c, i (i)}
-        <div class="row" role="treeitem" aria-level="2" aria-selected="false" data-row="c:{i}" tabindex={stop === `c:${i}` ? 0 : -1} title={c.when ?? ''} onclick={() => app.open(FLOW, { line: c.line })} ondblclick={() => app.open(FLOW, { line: c.line, keep: true, focus: true })} oncontextmenu={(e) => (e.preventDefault(), openMenu({ x: e.clientX, y: e.clientY }, commandMenu(c.name, c.line)))} onkeydown={() => {}}>
-          <Icon name="command" /><span class="cut">{c.name}</span><span class="title cut id">{c.to}</span>
-          <button class="icon-btn more" tabindex="-1" aria-hidden="true" title="더 보기" onclick={(e) => (e.stopPropagation(), openMenu(under(e.currentTarget), commandMenu(c.name, c.line)))}><Icon name="more" /></button>
-        </div>
-      {/each}
+    {#if !groups}
+      {@render group('commands', '명령', { label: '명령 추가', run: () => app.current && app.addCommand(app.current) })}
+      {#if !app.folded.commands}
+        {#each commands as c, i (i)}
+          <div class="row" role="treeitem" aria-level="2" aria-selected="false" data-row="c:{i}" tabindex={stop === `c:${i}` ? 0 : -1} title={c.when ?? ''} onclick={() => app.open(FLOW, { line: c.line })} ondblclick={() => app.open(FLOW, { line: c.line, keep: true, focus: true })} oncontextmenu={(e) => (e.preventDefault(), openMenu({ x: e.clientX, y: e.clientY }, commandMenu(c.name, c.line)))} onkeydown={() => {}}>
+            <Icon name="command" /><span class="cut">{c.name}</span><span class="title cut id">{c.to}</span>
+            <button class="icon-btn more" tabindex="-1" aria-hidden="true" title="더 보기" onclick={(e) => (e.stopPropagation(), openMenu(under(e.currentTarget), commandMenu(c.name, c.line)))}><Icon name="more" /></button>
+          </div>
+        {/each}
+      {/if}
     {/if}
 
-    {@render group('screens', `화면 ${app.project.order.length}`)}
-    {#if !folded.screens}
+    {@render group('screens', `화면 ${app.project.order.length}`, { label: '목록 보기 방식', icon: 'more', run: (e) => openMenu(under(e.currentTarget as Element), listMenu()) })}
+    {#if !app.folded.screens}
       {#if app.naming && !app.naming.id && !app.naming.after}{@render naming()}{/if}
-      {#each shown as id (id)}
-        {#if app.naming?.id === id}
-          {@render naming()}
-        {:else}
-          {@const c = count[fileOf(id)]}
-          <div
-            class={['row', { current: app.current === id, before: line?.id === id && !line.after, after: line?.id === id && line.after }]}
-            role="treeitem"
-            aria-level="2"
-            aria-selected={app.current === id}
-            aria-label={said(id)}
-            data-row="s:{id}"
-            tabindex={stop === `s:${id}` || (stop === id && !at) ? 0 : -1}
-            title="{id}{title(id) ? `\n${title(id)}` : ''}"
-            draggable={!query}
-            ondragstart={(e) => ((dragged = id), e.dataTransfer?.setData('text/plain', id))}
-            ondragover={(e) => over(e, id)}
-            ondrop={drop}
-            ondragend={() => (dragged = line = undefined)}
-            onclick={() => app.show(id)}
-            ondblclick={() => app.open(fileOf(id), { keep: true, focus: true })}
-            oncontextmenu={(e) => (e.preventDefault(), focusRow(`s:${id}`), openMenu({ x: e.clientX, y: e.clientY }, menuFor(id)))}
-            onkeydown={() => {}}
-          >
-            <Icon name={app.screens[id]?.modal ? 'modal' : 'message'} /><span class="name cut id">{id}</span><span class="title cut">{title(id)}</span>
-          {@render agents(fileOf(id))}
-            <span class="state">
-              {#if app.errors[fileOf(id)]}<b title={app.errors[fileOf(id)]!.message}>멈춤</b>
-              {:else if c?.errors.length}<b title={c.errors.join('\n')}>{c.errors.length}</b>
-              {:else if c?.warnings.length}<i title="경고 {c.warnings.length}개&#10;{c.warnings.join('\n')}"></i>{/if}
-            </span>
-            <button class="icon-btn more" tabindex="-1" aria-hidden="true" title="더 보기" onclick={(e) => (e.stopPropagation(), openMenu(under(e.currentTarget), menuFor(id)))}><Icon name="more" /></button>
+      {#each groups ?? [{ name: '', ids: shown }] as g (g.name)}
+        {#if groups}
+          {@const shut = isShut(g.name)}
+          {@const wrong = g.ids.reduce((n, id) => n + (count[fileOf(id)]?.errors.length ?? 0), 0)}
+          <div class={['row sub', { holds: shut && app.current && g.ids.includes(app.current) }]} role="treeitem" aria-level="2" aria-selected="false" aria-expanded={!shut} data-row="g:{keyOf(g.name)}" tabindex={stop === `g:${keyOf(g.name)}` ? 0 : -1} title={g.name} onclick={() => ((app.folded[keyOf(g.name)] = !shut), (at = `g:${keyOf(g.name)}`))} oncontextmenu={(e) => isCommand(g.name) && (e.preventDefault(), openMenu({ x: e.clientX, y: e.clientY }, commandMenu(g.name, lineOf(g.name))))} onkeydown={() => {}}>
+            <span class={['arrow', { shut }]}><Icon name="down" size={12} /></span><span class="cut">{g.name}</span><span class="many">{g.ids.length || (query ? '' : '함께 쓰는 화면')}</span>
+            {#if shut}{#each g.ids as id (id)}{@render agents(fileOf(id))}{/each}{#if wrong}<span class="state"><b title="오류 {wrong}개">{wrong}</b></span>{/if}{/if}
+            {#if isCommand(g.name)}<button class="icon-btn more" tabindex="-1" aria-hidden="true" title="더 보기" onclick={(e) => (e.stopPropagation(), openMenu(under(e.currentTarget), commandMenu(g.name, lineOf(g.name))))}><Icon name="more" /></button>{/if}
           </div>
         {/if}
-        {#if app.naming && !app.naming.id && app.naming.after === id}{@render naming()}{/if}
-      {:else}
-        <p class="none">{query ? '맞는 화면이 없어요.' : '화면이 없어요. 위의 더하기 버튼으로 만들어 보세요.'}</p>
+        {#each groups && isShut(g.name) ? [] : g.ids as id (id)}
+          {#if app.naming?.id === id}
+            {@render naming()}
+          {:else}
+            {@render screenRow(id)}
+          {/if}
+          {#if app.naming && !app.naming.id && app.naming.after === id}{@render naming()}{/if}
+        {/each}
       {/each}
+      {#if !(groups ? groups.length : shown.length)}
+        <p class="none">{query ? '맞는 화면이 없어요.' : '화면이 없어요. 위의 더하기 버튼으로 만들어 보세요.'}</p>
+      {/if}
       {#if app.naming && !app.naming.id && app.naming.after && !shown.includes(app.naming.after)}{@render naming()}{/if}
     {/if}
 
     {@render group('files', '파일')}
-    {#if !folded.files}
+    {#if !app.folded.files}
       {#each [[FLOW, '명령 연결'], [SHARED, '같이 쓰는 값']] as const as [file, about] (file)}
         <div class={['row', { current: app.active === file }]} role="treeitem" aria-level="2" aria-selected={app.active === file} data-row="f:{file}" tabindex={stop === `f:${file}` ? 0 : -1} onclick={() => app.open(file)} ondblclick={() => app.open(file, { keep: true, focus: true })} onkeydown={() => {}}>
           <Icon name="file" /><span class="name id">{file}</span><span class="title cut">{about}</span>
@@ -310,7 +357,7 @@
 
     {@render group('emoji', '이모지', { label: '이모지 올리기', run: () => picker.click() })}
     <input type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" bind:this={picker} onchange={() => pick(picker.files)} />
-    {#if !folded.emoji}
+    {#if !app.folded.emoji}
       {#if emojiAsk}
         <div class="emoji-ask naming">
           <div class="pair">
@@ -439,6 +486,27 @@
   }
   .current {
     background: var(--accent-soft);
+  }
+  .row.inner {
+    padding-left: 18px;
+  }
+  .sub {
+    gap: 4px;
+    margin-top: 2px;
+    font-weight: 600;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel);
+  }
+  .sub.holds {
+    background: var(--accent-soft);
+  }
+  .many {
+    flex: 1;
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--muted);
   }
   .row.before::before,
   .row.after::before {
