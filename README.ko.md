@@ -10,7 +10,7 @@
 - **디스코드 제한을 바로 알려 줘요.** 한 줄 버튼 5개, 라벨 80자, 부품 40개 같은 제한을 넘거나 선이 끊기면 그 자리에 보여 줘요.
 - **눌러 볼 수 있어요.** 시뮬레이터에서 버튼을 누르고 입력창을 내면서 흐름을 따라가요.
 - **봇으로 가져가요.** `discord.js`만 쓰는 코드로 내보내거나, 명령 하나를 연결 정보와 함께 zip으로 받아요.
-- **Claude와 같이 써요.** MCP로 일하는 Claude가 이름 달린 커서로 보여요. 디스코드 화면을 디자인하는 스킬도 들어 있어요.
+- **어떤 AI 에이전트와도 같이 써요.** Claude Code, Codex, Gemini, Cursor, Copilot, OpenCode처럼 MCP를 쓰는 도구면 화면을 만들고, 검사하고, 그림으로 봐요. 에이전트마다 이름 달린 커서로 보여서 따라가며 볼 수 있어요. 디스코드 화면을 디자인하는 스킬도 들어 있어요.
 
 아직 만드는 중이고 npm에는 없어요. 디스코드와 똑같이 그리는 것이 아니라 알아볼 수 있게 그려요.
 
@@ -28,7 +28,28 @@ cd discord-storyboard/app && npm install && npm run dev
 
 `http://localhost:5190`을 열고 새 프로젝트를 만들면 예시 화면이 들어 있어요. 쓰는 방법과 단축키는 [app/README.md](app/README.md)에 있어요.
 
-편집기 없이 JSON이나 코드로 HTML 파일 하나를 만들 수도 있어요. 아래는 그 방법이에요.
+## AI 에이전트와 쓰기
+
+편집기는 MCP 서버이기도 해요(Streamable HTTP). 편집기를 켜 둔 채로, 쓰는 도구에 추가하세요.
+
+| 도구 | 추가하는 방법 |
+|---|---|
+| Claude Code | `claude mcp add --transport http storyboard http://localhost:5190/mcp` |
+| Codex | `codex mcp add storyboard --url http://localhost:5190/mcp` |
+| Gemini CLI | `gemini mcp add --transport http storyboard http://localhost:5190/mcp` |
+| Antigravity | `agy mcp add --type http storyboard http://localhost:5190/mcp` |
+| OpenCode | `opencode mcp add storyboard --url http://localhost:5190/mcp` |
+| VS Code (Copilot) | `code --add-mcp '{"name":"storyboard","type":"http","url":"http://localhost:5190/mcp"}'` |
+| Cursor | `.cursor/mcp.json`에 이 저장소의 [.mcp.json](.mcp.json)과 같은 내용 |
+| 그 밖의 도구 | HTTP 서버로 `http://localhost:5190/mcp` 추가. 로그인은 없어요 |
+
+Claude Code처럼 `.mcp.json`을 읽는 도구는 이 폴더에서 열면 저절로 찾아요.
+
+그다음 "/프로필 명령 화면 만들어 줘"처럼 시키면 돼요. 일하는 방법 전체는 에이전트가 읽는 [docs/mcp-guide.md](docs/mcp-guide.md)에 있어요. `discord-design` 스킬은 도구들이 주로 찾는 `.claude/skills/`와 `.agents/skills/`에 있어요. 스킬을 못 쓰는 도구라면 `.claude/skills/discord-design/SKILL.md`를 읽으라고 하세요.
+
+## 편집기 없이 쓰기
+
+JSON이나 코드로 HTML 파일 하나를 만들 수도 있어요. 아래는 그 방법이에요.
 
 ## JSON으로 만들기
 

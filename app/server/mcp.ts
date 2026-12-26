@@ -1,4 +1,4 @@
-/** The project as MCP tools, so Claude can read and change what is open in the editor. */
+/** The project as MCP tools, so that any agent can read and change what is open in the editor. */
 import { readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
@@ -10,6 +10,7 @@ import type { AgentMove } from '../src/engine/protocol.ts';
 import { Refusal } from '../src/engine/source.ts';
 import { stages } from '../src/engine/stages.ts';
 import { newMessage, newModal } from '../src/engine/starter.ts';
+import { introduce, toolOf } from './clients.ts';
 import type { Hub } from './hub.ts';
 import type { Projects } from './projects.ts';
 import { EMOJI_BYTES } from './store.ts';
@@ -42,7 +43,7 @@ async function outcome(hub: Hub, said: string, file?: string) {
   return text(problems.length ? `${said}\nProblems now:\n${problems.map((p) => `- ${p.level} ${p.file}${p.line ? `:${p.line}` : ''} ${p.message}`).join('\n')}` : `${said}\nNo ${missing.length ? 'other ' : ''}problems${others.length ? ` in ${file}` : ''}.`);
 }
 
-function build(projects: Projects): McpServer {
+function build(projects: Projects, tool: string): McpServer {
   const server = new McpServer({ name: 'discord-storyboard', version: '0.1.0' }, { instructions: GUIDE });
   const project = z.string().describe('The name of the project, as get_project gives it');
   const id = z.string().describe('Screen ID, such as queue');
@@ -52,7 +53,8 @@ function build(projects: Projects): McpServer {
   };
   const agent = z.string().optional().describe('Your name, shown on your cursor in the editor, such as Designer. Leave it out when you work alone.');
   /** One line, and short enough to sit on a cursor. */
-  const named = (name: string | undefined) => (name ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 24).trim() || 'Claude';
+  const one = (name: string) => name.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 24).trim();
+  const named = (name: string | undefined) => one(name ?? '') || one(tool);
   const fail = (said: string) => ({ ...text(said), isError: true });
   /** Runs a tool on the project it names. */
   const within = <A extends { project: string }, R>(run: (hub: Hub, args: A) => R) => (args: A): R | ReturnType<typeof fail> => {
@@ -315,9 +317,11 @@ function build(projects: Projects): McpServer {
 }
 
 export async function answerMcp(projects: Projects, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const server = build(projects);
+  const server = build(projects, toolOf(req));
   const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   res.on('close', () => void server.close());
   await server.connect(transport);
   await transport.handleRequest(req, res);
+  // Every request stands alone, so what a tool says of itself at the start is remembered.
+  introduce(req, server.server.getClientVersion());
 }

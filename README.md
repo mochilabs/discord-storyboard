@@ -10,7 +10,7 @@ Design the screens of a Discord bot from `discord.js` code, and see how every bu
 - **Discord's limits, as you type.** Five buttons in a row, 80 characters on a label, 40 components in a message: what goes over, and every line that leads nowhere, is marked where it is.
 - **Try it.** Press buttons and send forms in the simulator, and walk through the flow.
 - **Take it to your bot.** Export plain `discord.js` code, or a zip of one command with how its screens connect.
-- **Work with Claude.** An MCP server lets agents build screens, check them and look at pictures of them, with a cursor of their own that you can follow. A design skill comes with it.
+- **Work with any AI agent.** Claude Code, Codex, Gemini, Cursor, Copilot, OpenCode: whatever speaks MCP can build screens, check them and look at pictures of them. Each agent has a cursor of its own that you can follow. A design skill comes with it.
 
 It is still being made and is not on npm. The editor's interface is in Korean for now. Pictures are meant to be recognized as Discord, not to match it to the pixel.
 
@@ -44,9 +44,24 @@ export default screen('Queue', new ContainerBuilder()
 
 `.to('add')` says which screen the button opens. It exists only in the editor and is removed on export.
 
-## Use it with Claude
+## Use it with an AI agent
 
-With the editor running, open Claude Code in this folder and allow the `storyboard` server from `.mcp.json`. [docs/mcp-guide.md](docs/mcp-guide.md) tells agents how to work with it.
+The editor is also an MCP server, over Streamable HTTP. While it runs, add it to the tool you use:
+
+| Tool | How |
+|---|---|
+| Claude Code | `claude mcp add --transport http storyboard http://localhost:5190/mcp` |
+| Codex | `codex mcp add storyboard --url http://localhost:5190/mcp` |
+| Gemini CLI | `gemini mcp add --transport http storyboard http://localhost:5190/mcp` |
+| Antigravity | `agy mcp add --type http storyboard http://localhost:5190/mcp` |
+| OpenCode | `opencode mcp add storyboard --url http://localhost:5190/mcp` |
+| VS Code (Copilot) | `code --add-mcp '{"name":"storyboard","type":"http","url":"http://localhost:5190/mcp"}'` |
+| Cursor | In `.cursor/mcp.json`, the same content as [.mcp.json](.mcp.json) |
+| Anything else | An HTTP server at `http://localhost:5190/mcp`, no sign-in |
+
+Tools that read `.mcp.json`, such as Claude Code, find it by themselves in this folder.
+
+Then ask for what you want, such as "Make the screens for a /profile command". The tools explain themselves; [docs/mcp-guide.md](docs/mcp-guide.md) has the whole way of working, for an agent to read. The `discord-design` skill is in `.claude/skills/` and `.agents/skills/`, where most tools look. If yours has no skills, tell it to read `.claude/skills/discord-design/SKILL.md`.
 
 ## From JSON or code, without the editor
 

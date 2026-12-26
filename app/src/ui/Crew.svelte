@@ -60,7 +60,7 @@
       {/if}
     </article>
   {:else}
-    <p>아직 일하는 에이전트가 없어요. Claude가 storyboard MCP로 화면을 만들거나 고치면 여기에 보여요.</p>
+    <p>아직 일하는 에이전트가 없어요. Claude Code, Codex, Gemini 같은 에이전트가 storyboard MCP로 화면을 만들거나 고치면 여기에 보여요.</p>
   {/each}
 </section>
 

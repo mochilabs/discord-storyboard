@@ -121,7 +121,7 @@ test('MCP tools change the project in front of the editor', { timeout: 15000 }, 
   const edited = tool('edit_file', { file: 'screens/empty.ts', old_text: '대기열이 비어 있어요.', new_text: '비었어요.' });
   const seen = await e.next('write');
   assert.match(seen.text, /비었어요/);
-  assert.equal(seen.by, 'mcp:Claude');
+  assert.equal(seen.by, 'mcp:Agent');
   assert.match((await edited).text, /Changed screens\/empty\.ts/);
   assert.match((await tool('edit_file', { file: 'screens/empty.ts', old_text: 'export default', new_text: 'oops;\nexport default' })).text, /error screens\/empty\.ts:4 oops 이름을/);
   await tool('edit_file', { file: 'screens/empty.ts', old_text: 'oops;\n', new_text: '' });
@@ -132,10 +132,10 @@ test('MCP tools change the project in front of the editor', { timeout: 15000 }, 
   assert.ok((await tool('edit_file', { file: 'flow.ts', old_text: 'nope', new_text: '' })).isError);
   assert.ok((await tool('read_file', { file: '../../etc/passwd' })).isError);
   assert.ok((await tool('add_emoji', { name: 'passwd', path: '/etc/passwd' })).isError);
-  // What was typed after Claude read the file is not written over.
+  // What was typed after an agent read the file is not written over.
   const { version } = { version: store.versions['shared.ts']! };
   store.change({ type: 'write', file: 'shared.ts', text: '// typed by hand\n' }, 'test');
-  const late = await tool('write_file', { file: 'shared.ts', text: '// from claude\n', version });
+  const late = await tool('write_file', { file: 'shared.ts', text: '// from an agent\n', version });
   assert.ok(late.isError);
   assert.match(late.text, /typed by hand/);
   await tool('show_screen', { id: 'picked' });
@@ -163,7 +163,7 @@ test('editors see which agent is where, before and after its change', { timeout:
 
   // What the user typed while the cursor was on its way is kept, and a change that no longer fits is refused.
   const late = tool('edit_file', { file, old_text: "setLabel('지우기')", new_text: "setLabel('빼기')" });
-  assert.equal((await e.next('agent')).name, 'Claude');
+  assert.equal((await e.next('agent')).name, 'Agent');
   store.change({ type: 'write', file, text: old }, 'test');
   assert.ok((await late).isError);
   assert.equal(store.project.files[file], old);
@@ -209,7 +209,7 @@ test('a new screen arrives component by component, and what is typed meanwhile s
   const late = await editor();
   const { moves } = await late.next('history');
   const last = moves.at(-1)!;
-  assert.deepEqual([last.name, last.act, last.file, last.step, last.done], ['Claude', 'add', 'screens/steps.ts', [4, 4], true]);
+  assert.deepEqual([last.name, last.act, last.file, last.step, last.done], ['Agent', 'add', 'screens/steps.ts', [4, 4], true]);
   assert.ok(last.ago >= 0 && last.ago < 5000 && moves[0]!.ago >= last.ago);
 
   const typed = tool('add_screen', { id: 'typed', code });
@@ -389,4 +389,21 @@ test('an agent works on the project that is open, and has to say which when ther
   const wrong = await tool('read_file', { project: 'nope', file: 'flow.ts' });
   assert.ok(wrong.isError);
   assert.match(wrong.text, new RegExp(`No project nope. Projects: ${PROJECT}`));
+});
+
+test('a cursor has the name of the tool, whichever it is, when the agent gives none', { timeout: 10000 }, async () => {
+  const e = await editor();
+  const post = (body: object, agent: string) =>
+    fetch(`http://${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'user-agent': agent }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...body }) }).then((r) => r.text());
+  const as = async (agent: string, name?: string) => {
+    await post({ method: 'tools/call', params: { name: 'read_file', arguments: { project: PROJECT, file: 'flow.ts', ...(name ? { agent: name } : {}) } } }, agent);
+    return (await e.next('agent')).name;
+  };
+  assert.deepEqual([await as('claude-code/2.1.355 (cli)'), await as('opencode/latest/2.4.4/cli'), await as('codex_cli_rs/1.0'), await as('node')], ['Claude', 'OpenCode', 'Codex', 'Agent']);
+  assert.equal(await as('codex_cli_rs/1.0', '디자이너'), '디자이너');
+  // One whose requests say nothing is known by how it introduced itself.
+  const hello = (name: string, title?: string) => ({ method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name, version: '1', ...(title ? { title } : {}) } } });
+  await post(hello('gemini-cli-mcp-client'), 'undici');
+  await post(hello('my-tool', '  My\nTool  '), 'Go-http-client/2.0');
+  assert.deepEqual([await as('undici'), await as('Go-http-client/2.0')], ['Gemini', 'My Tool']);
 });

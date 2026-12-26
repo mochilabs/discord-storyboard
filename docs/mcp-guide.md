@@ -8,10 +8,10 @@ For agents that design a Discord bot's screens and flow through the `storyboard`
 
 ## 1. Setup
 
-- The tools are named `mcp__storyboard__*`. If they are missing, ask the user to run `npm run dev` in `app/` and start a new session.
+- The tools come from the MCP server `storyboard` at `http://localhost:5190/mcp`. Your client may put a prefix before their names. If they are missing, ask the user to run `npm run dev` in `app/`, to add the server to the tool you run in (the README has how, for each), and to start a new session.
 - The server runs the code, finds problems and draws each screen by itself, so no editor window has to be open. The user can watch at `http://localhost:5190/?project=<name>`. Only the picture of a whole flow needs that window.
 - Pass `project` in every call. Get the exact name from `get_project`.
-- When several agents work at once, each passes its own `agent` name (up to 24 characters). The user sees a cursor with that name.
+- When several agents work at once, each passes its own `agent` name (up to 24 characters). The user sees a cursor with that name. Without one it carries the name of your tool.
 
 ## 2. Files
 
@@ -161,7 +161,7 @@ Check each one, and build a screen for those that can really happen:
 - Write UI text in the user's language and in one voice throughout.
 - For Korean: short 해요체 sentences. Never use the middle dot (U+00B7); separate with commas or line breaks.
 
-For more on design, read the `discord-design` skill.
+For more on design, read the `discord-design` skill (`.claude/skills/discord-design/SKILL.md`).
 
 ## 7. Discord limits
 

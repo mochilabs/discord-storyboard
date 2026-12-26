@@ -706,12 +706,12 @@ test('agents are seen at work, each with its own cursor, and can be followed', a
   ];
   assert.match(await first, /No problems/);
   assert.match(await second, /No problems/);
-  await until('on their buttons', async () => (await on('Claude', 'queue', '모두 비우기')) && (await on('디자이너', 'picked', '대기열에서 빼기')));
+  await until('on their buttons', async () => (await on('Agent', 'queue', '모두 비우기')) && (await on('디자이너', 'picked', '대기열에서 빼기')));
   // The file that is open shows the name in the code too.
-  await until('in the code', async () => (await page.locator('.agent-name').allInnerTexts()).join() === 'Claude');
+  await until('in the code', async () => (await page.locator('.agent-name').allInnerTexts()).join() === 'Agent');
   // A redrawn or resized picture leaves the cursor on its button.
   await page.getByRole('button', { name: '크게' }).click();
-  await until('after zooming', () => on('Claude', 'queue', '모두 비우기'));
+  await until('after zooming', () => on('Agent', 'queue', '모두 비우기'));
 
   await page.getByRole('button', { name: '디자이너' }).click();
   await until('opened', () => state("app.active === 'screens/picked.ts'"));
