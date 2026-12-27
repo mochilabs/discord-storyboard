@@ -48,7 +48,9 @@ export default screen('Queue', new ContainerBuilder()
 | `command('/name', 'screen', 'when')` | An entry point, in `flow.ts` |
 | `emoji('name')` | A custom emoji you have added |
 
-A screen may import only `discord.js`, `discord-storyboard` and `../shared`. 봇 코드 내보내기 (Export bot code) takes out everything in this table and leaves plain `discord.js`. The zip of a command has the code of its screens, how they connect (`flow.json`) and how to put them into a bot (`README.md`).
+A screen may import only `discord.js`, `discord-storyboard` and `../shared`. 내보내기 (Export) takes out everything in this table and leaves plain `discord.js`. The zip of a command has the code of its screens, how they connect (`flow.json`) and how to put them into a bot (`README.md`).
+
+모든 흐름을 PDF로 저장 (Save all flows as PDF), in the same menu, opens the print window of the browser with one page for each command. Choose saving as PDF there. The pages are as large as the flows, so do not pick a paper size.
 
 ## Keys
 

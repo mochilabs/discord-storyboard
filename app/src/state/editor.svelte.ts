@@ -14,6 +14,7 @@ import { monaco, setScreenIds } from '../ui/monaco.ts';
 import type { RenderOptions } from '../../../src/index.ts';
 import { boardOf, breaks, pageOf } from './board.ts';
 import { Runner } from './runner.ts';
+import { printFlows } from './print.ts';
 import { shoot } from './shot.ts';
 import { addressOf, ask as request, emojiUrl, PROJECT } from './where.ts';
 
@@ -895,6 +896,11 @@ class Editor {
     await this.quietWire();
     const { folder } = await this.ask({ type: 'export' });
     this.say({ text: `봇 코드를 저장했어요: ${folder}` });
+  }
+  /** Every flow on a page of its own. The browser's print window saves it. */
+  async exportPdf(): Promise<void> {
+    this.say({ text: '인쇄 창이 열리면 대상에서 PDF로 저장을 골라 주세요.' });
+    await printFlows(this.board.html(), PROJECT);
   }
   /** The whole project as one file, emoji and all, to keep or to send to someone. */
   async exportFile(): Promise<void> {

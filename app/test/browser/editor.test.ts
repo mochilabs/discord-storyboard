@@ -449,7 +449,7 @@ test('the code and the design can each be put away, but not both', async () => {
 
 test('bot code is copied and saved without anything of the editor', async () => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  const open = () => page.getByRole('button', { name: '봇 코드 내보내기' }).click();
+  const open = () => page.getByRole('button', { name: '내보내기' }).click();
   await open();
   await page.getByRole('menuitem', { name: '이 화면 코드 복사' }).click();
   await until('copied', async () => (await page.evaluate(() => navigator.clipboard.readText())).includes('export default new ContainerBuilder()'));
@@ -461,6 +461,24 @@ test('bot code is copied and saved without anything of the editor', async () => 
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: '/대기열 명령을 zip으로 받기' }).click()]);
   assert.equal(file.suggestedFilename(), '대기열.zip');
   assert.ok(readFileSync(await file.path()).includes('flow.json'));
+  clean();
+});
+
+test('the flows are printed as a PDF, each on one page of its size', async () => {
+  // The print window cannot be pressed from here, so what would be printed is kept instead.
+  await state(`(new MutationObserver((all) => {
+    for (const n of all.flatMap((m) => [...m.addedNodes])) if (n.tagName === 'IFRAME') n.contentWindow.print = () => (globalThis.printed = n.contentDocument.documentElement.outerHTML);
+  }).observe(document.body, { childList: true }), 0)`);
+  await page.getByRole('button', { name: '내보내기' }).click();
+  await page.getByRole('menuitem', { name: '모든 흐름을 PDF로 저장' }).click();
+  await until('printed', () => page.evaluate(() => (globalThis as any).printed));
+  const html = (await page.evaluate(() => (globalThis as any).printed)) as string;
+  const paper = await page.context().newPage();
+  await paper.setContent(html.replace(/<script>[^]*?<\/script>/, ''));
+  const flows = await paper.locator('[data-page]').count();
+  assert.ok(flows > 0);
+  const pdf = (await paper.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1');
+  assert.equal(pdf.match(/\/Type \/Page\b/g)?.length, flows);
   clean();
 });
 
