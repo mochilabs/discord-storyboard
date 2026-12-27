@@ -44,6 +44,7 @@
 
   const tried = (work: Promise<void>) => void work.catch((e) => app.fail(e));
   const exports = () => [
+    { label: '모든 흐름을 PDF로 저장', icon: 'gallery' as const, run: () => tried(app.exportPdf()) },
     ...[...new Set(app.commands.map((c) => c.name))].map((name) => ({ label: `${name} 명령을 zip으로 받기`, icon: 'command' as const, run: () => tried(app.exportCommand(name)) })),
     { label: '이 화면 코드 복사', icon: 'code' as const, run: () => tried(app.copyBotCode()) },
     { label: '모든 화면을 bot 폴더에 저장', icon: 'file' as const, run: () => tried(app.exportBot()) },
@@ -116,7 +117,7 @@
       </div>
     {/if}
     <button class="btn crew" aria-pressed={app.crewOpen} aria-label="에이전트" title="에이전트들이 하는 일 보기" onclick={() => (app.crewOpen = !app.crewOpen)}>{#if app.agents.length}<span class="dots">{#each app.agents.slice(0, 4) as a (a.name)}<i style:background={COLORS[a.color]}></i>{/each}</span>{:else}<Icon name="person" />{/if}<span class="word">에이전트</span></button>
-    <button class="btn main" aria-haspopup="menu" title=".to() 같은 편집기 전용 코드를 지운 discord.js 코드예요." onclick={(e) => openMenu(under(e.currentTarget), exports())}>봇 코드 내보내기</button>
+    <button class="btn main" aria-haspopup="menu" title="흐름을 PDF로, 화면을 discord.js 코드로 저장해요." onclick={(e) => openMenu(under(e.currentTarget), exports())}>내보내기</button>
     <span class={['saved', { bad: app.loaded && !app.connected }]} role="status">{!app.loaded ? '여는 중' : !app.connected ? '서버와 끊겼어요. 고친 코드는 이 창에 있어요.' : app.unsaved.size ? '저장하는 중' : '저장됨'}</span>
     <input type="file" hidden accept={ACCEPT} bind:this={importer} onchange={() => (read(importer.files?.[0]), (importer.value = ''))} />
   </header>
